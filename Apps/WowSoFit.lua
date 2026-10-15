@@ -31,11 +31,13 @@ local CmdClearPins -- forward declaration
 -- Jump tracker (per run)
 local runJumps = 0
 
-hooksecurefunc("JumpOrAscendStart", function()
-    if running then
-        runJumps = runJumps + 1
-    end
-end)
+if JumpOrAscendStart then  -- (a client without it just doesn't count jumps)
+    hooksecurefunc("JumpOrAscendStart", function()
+        if running then
+            runJumps = runJumps + 1
+        end
+    end)
+end
 
 -- Get player world position (returns x, y in yards)
 local function GetPlayerPos()

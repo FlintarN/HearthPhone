@@ -4,6 +4,8 @@ A smartphone addon for World of Warcraft. Gives your character a fully functiona
 
 Type `/phone` to open it.
 
+Works on **Retail** and **WoW Forever** (two-word names and all). Apps a game can't support hide themselves there (Toys and Camera need Retail's toy box; the DPS Meter needs the game's built-in damage meter).
+
 ## What's Inside
 
 ### Communication

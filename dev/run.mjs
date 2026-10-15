@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -95,6 +95,7 @@ async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = nu
     WGPAGE = CreateFrame("Frame", nil, UIParent)
     WGPAGE:SetSize(189, 274)
     PhoneWowstagramApp:Init(WGPAGE)
+    PhonePresence:Init()
     Fire("GUILD_ROSTER_UPDATE")
     Fire("PLAYER_ENTERING_WORLD", true, false)
   `);
@@ -356,6 +357,44 @@ await G.run(`
   check(#NOTES >= 1, "a two-word @mention notifies")
 `);
 
+section('Names on Retail: realms');
+await A.run(`
+  check(ns.SenderId("Bram-Silvermoon") == "Bram-Silvermoon", "Name-Realm stays")
+  check(ns.SenderId("Cid") == "Cid-ArgentDawn", "a bare name is on your own realm")
+  check(ns.IsMe("Flint") and ns.IsMe("Flint-ArgentDawn") and not ns.IsMe("Flint-Silvermoon"), "me with or without my realm, not a namesake elsewhere")
+  check(PhonePresence.NamesMatch("Bob", "Bob-ArgentDawn") and not PhonePresence.NamesMatch("Bob-Silvermoon", "Bob-ArgentDawn"), "same-named players on two realms are two people")
+  check(ns.FriendId("Bram", "Silver Moon") == "Bram-SilverMoon" and ns.FriendId("Cid", "Argent Dawn") == "Cid-ArgentDawn", "friend ids from character + realm names")
+  FRIENDS = { "Bram-Silvermoon", "Cid" }
+  local list = PhoneFriends:GetList()
+  local ids = {}
+  for _, f in ipairs(list) do ids[f.id] = PhoneFriends:WhisperTarget(f) end
+  check(ids["Bram-Silvermoon"] == "Bram-Silvermoon" and ids["Cid-ArgentDawn"] == "Cid-ArgentDawn", "friends are whispered by their full id")
+`);
+
+section('Names on WoW Forever: two words, no realms');
+await F.run(`
+  check(ns.SenderId("Tor Vane") == "Tor Vane", "a two-word name stays whole")
+  check(ns.SenderId("Ann-Marie Lee") == "Ann-Marie Lee", "a dash in a name is never a realm")
+  check(ns.FriendId("Tor Vane", "Normal") == "Tor Vane", "a friend's ruleset never becomes part of their id")
+  check(ns.IsMe("Zal Arer") and not ns.IsMe("Zal"), "me by my whole name")
+  check(not ns.Me():find("Normal"), "my id has no ruleset: " .. ns.Me())
+  FRIENDS = { "Tor Vane", "Ann-Marie Lee" }
+  local list = PhoneFriends:GetList()
+  local ok = 0
+  for _, f in ipairs(list) do
+    if (f.id == "Tor Vane" or f.id == "Ann-Marie Lee") and PhoneFriends:WhisperTarget(f) == f.id and f.charName == f.id then ok = ok + 1 end
+  end
+  check(ok == 2, "friend names stay whole, and are whispered as they are: " .. ok)
+`);
+
+section('Presence: who has HearthPhone (Forever names)');
+await G.run(`FRIENDS = { "Zal Arer" } C_FriendList.GetFriendInfoByIndex = function(i) return FRIENDS[i] and { name = FRIENDS[i], connected = true } or nil end`);
+await F.run(`FRIENDS = { "Tor Vane" } C_FriendList.GetFriendInfoByIndex = function(i) return FRIENDS[i] and { name = FRIENDS[i], connected = true } or nil end`);
+await G.run(`PhonePresence:PingFriends()`);
+await Tick(1, 3);
+await G.run(`check(PhonePresence:HasAddon("Zal Arer"), "the ping's answer marks my friend as a HearthPhone user")`);
+await F.run(`check(PhonePresence:HasAddon("Tor Vane") and not PhonePresence:HasAddon("Tor"), "and they know me, by my whole name only")`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -474,7 +513,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

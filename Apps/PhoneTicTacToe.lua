@@ -1,6 +1,15 @@
 -- PhoneTicTacToe - Tic-Tac-Toe for HearthPhone (AI + PvP via PhoneGameChallenge)
 
+local _, ns = ...
+
 PhoneTicTacToeGame = {}
+
+-- A player's name for the screen ("Name" on your realm, "Name-Realm" from
+-- another; the whole two-word name on WoW Forever).
+local function ShortName(name)
+    local id = ns.SenderId(name)
+    return id and ns.Display(id) or tostring(name)
+end
 
 local GAME_ID = "tictactoe"
 
@@ -156,7 +165,7 @@ local function PlaceMark(idx, mark)
             if winner == myMark then
                 statusText:SetText("|cff88ccffYou win!|r")
             else
-                statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "???", "short") .. " wins!|r")
+                statusText:SetText("|cffff6644" .. ShortName(opponentName or "???") .. " wins!|r")
             end
             HighlightWin(line)
         else
@@ -182,7 +191,7 @@ local function OnCellClick(idx)
         PlaceMark(idx, myMark)
         currentTurn = (myMark == "X") and "O" or "X"
         if not gameOver then
-            statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "???", "short") .. "'s turn|r")
+            statusText:SetText("|cffff6644" .. ShortName(opponentName or "???") .. "'s turn|r")
         end
         -- Send move to opponent
         PhoneGameChallenge:SendGameData(tostring(idx))
@@ -247,7 +256,7 @@ local function StartPvPGame(opponent, iGoFirst)
     if iGoFirst then
         statusText:SetText("|cff88ccffYour turn (" .. myMark .. ")|r")
     else
-        statusText:SetText("|cffff6644" .. Ambiguate(opponent, "short") .. "'s turn|r")
+        statusText:SetText("|cffff6644" .. ShortName(opponent) .. "'s turn|r")
     end
     ShowGameView()
 end
@@ -278,7 +287,7 @@ local function ShowWaitingView(targetName)
     if waitingView then waitingView:Show() end
     if incomingView then incomingView:Hide() end
     pvpState = "waiting"
-    if waitingTargetFs then waitingTargetFs:SetText("|cffffffff" .. Ambiguate(targetName or "???", "short") .. "|r") end
+    if waitingTargetFs then waitingTargetFs:SetText("|cffffffff" .. ShortName(targetName or "???") .. "|r") end
     if waitingStatusFs then waitingStatusFs:SetText("|cffaaaaaa Challenging...|r") end
 end
 
@@ -342,7 +351,7 @@ local function RegisterWithChallenge()
                 if myMark == "X" then
                     statusText:SetText("|cff88ccffYour turn (" .. myMark .. ")|r")
                 else
-                    statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "???", "short") .. "'s turn|r")
+                    statusText:SetText("|cffff6644" .. ShortName(opponentName or "???") .. "'s turn|r")
                 end
                 return
             end
@@ -656,7 +665,7 @@ function PhoneTicTacToeGame:Init(parent)
             if myMark == "X" then
                 statusText:SetText("|cff88ccffYour turn (" .. myMark .. ")|r")
             else
-                statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "???", "short") .. "'s turn|r")
+                statusText:SetText("|cffff6644" .. ShortName(opponentName or "???") .. "'s turn|r")
             end
             PhoneGameChallenge:SendGameData("RESET")
         else

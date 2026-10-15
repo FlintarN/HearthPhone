@@ -1,6 +1,15 @@
 -- PhoneBattleship - Battleship for HearthPhone (AI + PvP via PhoneGameChallenge)
 
+local _, ns = ...
+
 PhoneBattleshipGame = {}
+
+-- A player's name for the screen ("Name" on your realm, "Name-Realm" from
+-- another; the whole two-word name on WoW Forever).
+local function ShortName(name)
+    local id = ns.SenderId(name)
+    return id and ns.Display(id) or tostring(name)
+end
 
 local GAME_ID = "battleship"
 local GS = 8  -- grid size
@@ -323,7 +332,7 @@ StartBattle = function()
     if myTurn then
         statusText:SetText("|cff88ccffYour turn - Fire!|r")
     else
-        statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "AI", "short") .. "'s turn|r")
+        statusText:SetText("|cffff6644" .. ShortName(opponentName or "AI") .. "'s turn|r")
         if not pvpMode then
             C_Timer.After(0.8, function()
                 if phase == "battle" then AIDoFire() end
@@ -452,7 +461,7 @@ HandleData = function(sender, data)
         if imReady then
             StartBattle()
         else
-            statusText:SetText("|cffaaaaaa" .. Ambiguate(opponentName or "?", "short") .. " is ready|r")
+            statusText:SetText("|cffaaaaaa" .. ShortName(opponentName or "?") .. " is ready|r")
         end
 
     elseif cmd == "FIRE" then
@@ -487,7 +496,7 @@ HandleData = function(sender, data)
         statusText:SetText("|cff44ff44Hit!|r")
         C_Timer.After(1, function()
             if phase == "battle" then
-                statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "?", "short") .. "'s turn|r")
+                statusText:SetText("|cffff6644" .. ShortName(opponentName or "?") .. "'s turn|r")
             end
         end)
 
@@ -498,7 +507,7 @@ HandleData = function(sender, data)
         statusText:SetText("|cffaaaaaaMiss|r")
         C_Timer.After(1, function()
             if phase == "battle" then
-                statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "?", "short") .. "'s turn|r")
+                statusText:SetText("|cffff6644" .. ShortName(opponentName or "?") .. "'s turn|r")
             end
         end)
 
@@ -517,7 +526,7 @@ HandleData = function(sender, data)
             statusText:SetText("|cffffff00Sunk " .. (sn or "ship") .. "!|r")
             C_Timer.After(1.5, function()
                 if phase == "battle" then
-                    statusText:SetText("|cffff6644" .. Ambiguate(opponentName or "?", "short") .. "'s turn|r")
+                    statusText:SetText("|cffff6644" .. ShortName(opponentName or "?") .. "'s turn|r")
                 end
             end)
         end
@@ -537,7 +546,7 @@ local function ShowWaitingView(targetName)
     if selectView then selectView:Hide() end
     if waitingView then waitingView:Show() end
     if incomingView then incomingView:Hide() end
-    if waitingTargetFs then waitingTargetFs:SetText("|cffffffff" .. Ambiguate(targetName or "?", "short") .. "|r") end
+    if waitingTargetFs then waitingTargetFs:SetText("|cffffffff" .. ShortName(targetName or "?") .. "|r") end
     if waitingStatusFs then waitingStatusFs:SetText("|cffaaaaaaChallenging...|r") end
 end
 

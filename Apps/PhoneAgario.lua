@@ -1,6 +1,8 @@
 -- PhoneAgario.lua  –  Agar.io-style multiplayer blob game
 -- Runs on a shared addon channel so all addon users are in the same persistent arena.
 
+local _, ns = ...
+
 PhoneAgarioGame = {}
 
 ---------------------------------------------------------------------------
@@ -41,11 +43,10 @@ local gridLines = {}
 ---------------------------------------------------------------------------
 -- Helpers
 ---------------------------------------------------------------------------
+-- Players are known by their id (ns.SenderId), taken from who WoW says
+-- sent a message, never from a name written inside it.
 local function GetMyName()
-    local name, realm = UnitFullName("player")
-    realm = realm or GetNormalizedRealmName() or ""
-    if realm ~= "" then return name .. "-" .. realm end
-    return name
+    return ns.Me()
 end
 
 local function GetMyClass()
@@ -213,7 +214,7 @@ local function GetBlobLabel(parent, existing, name)
         if f then fs:SetFont(f, 7, "OUTLINE") end
         fs:SetTextColor(1, 1, 1, 1)
     end
-    local shortName = Ambiguate(name, "short")
+    local shortName = ns.Display(name)
     fs:SetText(shortName)
     return fs
 end
@@ -413,10 +414,10 @@ local function UpdateLeaderboard()
     -- Gather all blobs
     local entries = {}
     if myBlob.alive then
-        table.insert(entries, { name = Ambiguate(GetMyName(), "short"), r = myBlob.r, me = true })
+        table.insert(entries, { name = ns.Display(GetMyName()), r = myBlob.r, me = true })
     end
     for name, p in pairs(remotePlobs) do
-        table.insert(entries, { name = Ambiguate(name, "short"), r = p.r, me = false })
+        table.insert(entries, { name = ns.Display(name), r = p.r, me = false })
     end
     table.sort(entries, function(a, b) return a.r > b.r end)
 
@@ -637,13 +638,15 @@ end
 ---------------------------------------------------------------------------
 local function OnMessage(prefix, msg, channel, sender)
     if prefix ~= ADDON_PREFIX then return end
-    if sender == GetMyName() then return end
+    if ns.IsMe(sender) then return end
+    local from = ns.SenderId(sender)
+    if not from then return end
 
     local parts = { strsplit(SEP, msg) }
     local msgType = parts[1]
 
     if msgType == "POS" then
-        local name = parts[2]
+        local name = from
         local cls = parts[3]
         local px = tonumber(parts[4])
         local py = tonumber(parts[5])
@@ -661,8 +664,7 @@ local function OnMessage(prefix, msg, channel, sender)
         end
 
     elseif msgType == "EAT" then
-        local eater = parts[2]
-        local victim = parts[3]
+        local victim = ns.SenderId(parts[3])
         if victim == GetMyName() and myBlob.alive then
             -- I got eaten
             myBlob.alive = false
@@ -676,7 +678,7 @@ local function OnMessage(prefix, msg, channel, sender)
         end
 
     elseif msgType == "LEAVE" then
-        local name = parts[2]
+        local name = from
         if name and remotePlobs[name] then
             if remotePlobs[name].tex then remotePlobs[name].tex:Hide() end
             if remotePlobs[name].label then remotePlobs[name].label:Hide() end

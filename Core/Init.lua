@@ -126,6 +126,68 @@ function ns.Display(id)
     return id
 end
 
+-- The id behind a name string WoW gives us: a chat or addon-message sender,
+-- a friend-list or guild-roster name, or what a player typed. On Forever the
+-- whole string is the name (never cut). On Retail "Name-Realm" is split at
+-- the LAST dash, and a bare "Name" is on your own realm.
+function ns.SenderId(raw)
+    if type(raw) ~= "string" or raw == "" then return nil end
+    if ns.FOREVER then return raw end
+    local name, realm = raw:match("^(.+)%-([^%-]+)$")
+    if name then return ns.Id(name, realm) end
+    return ns.Id(raw)
+end
+
+-- Is this sender string me? (WoW writes your own name with or without the realm.)
+function ns.IsMe(raw)
+    return raw ~= nil and ns.SenderId(raw) == ns.Me()
+end
+
+-- Do two name strings mean the same player?
+function ns.SameId(a, b)
+    local x = ns.SenderId(a)
+    return x ~= nil and x == ns.SenderId(b)
+end
+
+-- A friend's id from a character name and a realm name (friend list,
+-- Battle.net). On Forever the realm is a ruleset and never part of the id.
+function ns.FriendId(charName, realmName)
+    if not charName or charName == "" then return nil end
+    if ns.FOREVER then return charName end
+    return ns.Id(charName, realmName)
+end
+
+-- A Battle.net game account in the same game as us (not Retail seen from
+-- Forever, Classic, or another Blizzard game).
+function ns.SameGame(game)
+    if type(game) ~= "table" or not game.characterName or game.characterName == "" then return false end
+    if game.clientProgram and BNET_CLIENT_WOW and game.clientProgram ~= BNET_CLIENT_WOW then return false end
+    if game.wowProjectID and WOW_PROJECT_ID and game.wowProjectID ~= WOW_PROJECT_ID then return false end
+    return true
+end
+
+-- Chat: the C_ChatInfo version where the client has it.
+function ns.SendChat(msg, chatType, language, target)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if send then return send(msg, chatType, language, target) end
+end
+
+-- Register an event the client might not have (no error if it doesn't).
+function ns.TryRegister(frame, event)
+    return pcall(frame.RegisterEvent, frame, event)
+end
+
+-- A chat filter, where the client offers them.
+function ns.AddChatFilter(event, fn)
+    local add = ChatFrame_AddMessageEventFilter or (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter)
+    if add then pcall(add, event, fn) end
+end
+
+-- The toy box (Retail; WoW Forever may not have one).
+function ns.HasToyBox()
+    return C_ToyBox ~= nil and C_ToyBox.GetToyInfo ~= nil and PlayerHasToy ~= nil
+end
+
 function ns.Now()
     return time and time() or 0
 end

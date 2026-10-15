@@ -1,19 +1,24 @@
 -- PhoneFriends - Shared friends list module for HearthPhone
 -- Provides GetFriendsList() and reusable UI components (search bar, scrollable list).
+-- Each friend has an `id` (ns.SenderId form: "Name-Realm" on Retail, the
+-- whole two-word name on WoW Forever), used for whispers and lookups.
+local _, ns = ...
 
 PhoneFriends = {}
 
--- Returns a sorted list of friends: { bnetName, charName, realmName, isOnline, gameAccountID }
+-- Returns a sorted list of friends: { bnetName, charName, realmName, id, isOnline, gameAccountID }
 function PhoneFriends:GetList()
     local friends = {}
-    local numBNet = BNGetNumFriends()
+    local numBNet = BNGetNumFriends and BNGetNumFriends() or 0
     for i = 1, numBNet do
         local acctInfo = C_BattleNet.GetFriendAccountInfo(i)
         if acctInfo then
             local bnetName = acctInfo.accountName or "?"
             local gameInfo = acctInfo.gameAccountInfo
             local charName, realmName, isOnline, gameAcctID
-            if gameInfo then
+            -- Only a character in this same game counts (a friend on Retail
+            -- can't be whispered or called from WoW Forever, and the other way).
+            if gameInfo and ns.SameGame(gameInfo) then
                 charName = gameInfo.characterName
                 realmName = gameInfo.realmName
                 isOnline = gameInfo.isOnline
@@ -23,6 +28,7 @@ function PhoneFriends:GetList()
                 bnetName = bnetName,
                 charName = charName,
                 realmName = realmName,
+                id = ns.FriendId(charName, realmName),
                 isOnline = isOnline or false,
                 gameAccountID = gameAcctID,
             })
@@ -32,12 +38,19 @@ function PhoneFriends:GetList()
     for i = 1, numChar do
         local info = C_FriendList.GetFriendInfoByIndex(i)
         if info and info.name then
-            -- info.name may be "Name" or "Name-Realm"
-            local cName, cRealm = strsplit("-", info.name)
+            -- info.name may be "Name" or "Name-Realm" (Retail), or the whole
+            -- two-word name (Forever): never cut at a space or the first dash.
+            local id = ns.SenderId(info.name)
+            local cName, cRealm = info.name, nil
+            if not ns.FOREVER then
+                local n, r = info.name:match("^(.+)%-([^%-]+)$")
+                if n then cName, cRealm = n, r end
+            end
             table.insert(friends, {
                 bnetName = nil,
                 charName = cName,
                 realmName = cRealm,
+                id = id,
                 isOnline = info.connected or false,
             })
         end
@@ -68,39 +81,26 @@ end
 
 -- Returns displayName for a friend entry
 function PhoneFriends:DisplayName(f)
-    if f.charName and f.bnetName then
-        return f.charName .. " |cff888888(" .. f.bnetName .. ")|r"
-    elseif f.charName then
-        return f.charName
+    local char = f.id and ns.Display(f.id) or f.charName
+    if char and f.bnetName then
+        return char .. " |cff888888(" .. f.bnetName .. ")|r"
+    elseif char then
+        return char
     else
         return f.bnetName or "?"
     end
 end
 
--- Returns the best whisper target name for a friend (includes realm for cross-realm)
+-- Returns the whisper target for a friend: their id ("Name-Realm" on
+-- Retail, which reaches any realm you can whisper; the whole name on Forever).
 function PhoneFriends:WhisperTarget(f)
-    if f.charName and f.realmName and f.realmName ~= "" then
-        local myRealm = GetNormalizedRealmName() or ""
-        local theirRealm = f.realmName:gsub("%s+", "")  -- normalize spaces
-        if theirRealm ~= myRealm and theirRealm ~= "" then
-            return f.charName .. "-" .. theirRealm
-        end
-    end
-    return f.charName or f.bnetName or nil
+    return f.id
 end
 
--- Check if a friend entry has the addon (tries multiple name forms)
+-- Check if a friend entry has the addon
 function PhoneFriends:FriendHasAddon(f)
-    if not PhonePresence then return false end
-    if f.charName and PhonePresence:HasAddon(f.charName) then return true end
-    -- Try Ambiguated form
-    if f.charName and f.realmName and f.realmName ~= "" then
-        local full = f.charName .. "-" .. f.realmName:gsub("%s+", "")
-        if PhonePresence:HasAddon(full) then return true end
-        local short = Ambiguate(full, "short")
-        if short ~= f.charName and PhonePresence:HasAddon(short) then return true end
-    end
-    return false
+    if not PhonePresence or not f.id then return false end
+    return PhonePresence:HasAddon(f.id)
 end
 
 -- Returns friends sorted: addon users first, then online, then alphabetical

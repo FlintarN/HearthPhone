@@ -1,5 +1,6 @@
 -- HearthPhone
 -- A phone-style UI panel for quick access to Blizzard panels
+local _, ns = ...
 
 -- The bezel texture is 256x512, we scale it down to a nice on-screen size
 local PHONE_WIDTH = 210
@@ -29,6 +30,7 @@ local apps = {
     {
         label = "Messages",
         icon = "communities-icon-chat",
+        fallback = "Interface\\Icons\\INV_Letter_15",
         page = "gchat",
     },
     {
@@ -82,6 +84,9 @@ local apps = {
         label = "DPS Meter",
         texture = "Interface\\Icons\\Ability_Warrior_BattleShout",
         page = "dpsmeter",
+        -- Reads the game's own damage meter (C_DamageMeter); addons may not use
+        -- the combat log there (Midnight, WoW Forever), so without it: no app.
+        requires = function() return C_DamageMeter ~= nil end,
     },
     {
         label = "Uber",
@@ -91,12 +96,15 @@ local apps = {
     {
         label = "Fitness",
         icon = "UI-HUD-MicroMenu-AdventureGuide-Mouseover",
+        fallback = "Interface\\Icons\\Ability_Rogue_Sprint",
         page = "fitness",
     },
     {
         label = "Camera",
         texture = "Interface\\Icons\\INV_Misc_SpyGlass_03",
         page = "camera",
+        -- The S.E.L.F.I.E. camera toy: Retail only
+        requires = function() return ns.HasToyBox() and not ns.FOREVER end,
     },
     {
         label = "Gallery",
@@ -112,11 +120,13 @@ local apps = {
         label = "Toys",
         texture = ADDON_PATH .. "IconToys",
         page = "toys",
+        requires = function() return ns.HasToyBox() end,
     },
     -- Games
     {
         label = "Snake",
         icon = "WildBattlePetCapturable",
+        fallback = "Interface\\Icons\\Ability_Hunter_Pet_WindSerpent",
         page = "snake",
     },
     {
@@ -441,7 +451,8 @@ local function ShowPage(page)
         end
     end
     for name, app in pairs(pg.appMap) do
-        if name == page then app:OnShow() else app:OnHide() end
+        local ok, err = pcall(name == page and app.OnShow or app.OnHide, app)
+        if not ok then print("|cffff4444[HearthPhone]|r " .. name .. ": " .. tostring(err)) end
     end
 end
 
@@ -462,7 +473,11 @@ homeBtnBg:SetVertexColor(0.35, 0.35, 0.4, 0.7)
 local homeBtnIcon = homeBtn:CreateTexture(nil, "ARTWORK", nil, 1)
 homeBtnIcon:SetSize(14, 14)
 homeBtnIcon:SetPoint("CENTER")
-pcall(function() homeBtnIcon:SetAtlas("Garr_Building_MageTowerComplete") end)
+if C_Texture and C_Texture.GetAtlasInfo and not C_Texture.GetAtlasInfo("Garr_Building_MageTowerComplete") then
+    homeBtnIcon:SetTexture("Interface\\Icons\\INV_Misc_Rune_01")  -- (a hearthstone)
+else
+    pcall(function() homeBtnIcon:SetAtlas("Garr_Building_MageTowerComplete") end)
+end
 
 local homeBtnHl = homeBtn:CreateTexture(nil, "HIGHLIGHT")
 homeBtnHl:SetSize(20, 20)
@@ -1081,7 +1096,11 @@ local function CreateAppButton(parentFrame, appData)
     if appData.texture then
         icon:SetTexture(appData.texture)
     elseif appData.icon then
-        pcall(function() icon:SetAtlas(appData.icon) end)
+        if appData.fallback and C_Texture and C_Texture.GetAtlasInfo and not C_Texture.GetAtlasInfo(appData.icon) then
+            icon:SetTexture(appData.fallback)
+        else
+            pcall(function() icon:SetAtlas(appData.icon) end)
+        end
     end
 
     local label = btn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
@@ -1562,7 +1581,7 @@ initFrame:SetScript("OnEvent", function(self)
     end)
 
     -- Initialize shared presence/heartbeat system (auto-pings when friends data loads)
-    if PhonePresence then PhonePresence:Init() end
+    if PhonePresence then pcall(PhonePresence.Init, PhonePresence) end
 
     -- Initialize built-in apps
     for name, app in pairs(pg.appMap) do
@@ -1621,6 +1640,16 @@ local function GetConvo(id, name, chatType)
         conversations[id] = { id = id, name = name, chatType = chatType, messages = {}, unread = 0 }
     end
     return conversations[id]
+end
+
+-- A whisper conversation, keyed and whispered by the player's id ("Name-Realm"
+-- on Retail, the whole two-word name on WoW Forever), shown by name.
+local function WhisperConvo(raw)
+    local id = ns.SenderId(raw) or raw
+    local convoId = "dm:" .. id
+    local convo = GetConvo(convoId, ns.Display(id), "WHISPER")
+    convo.target = id
+    return convo, convoId
 end
 
 -- Initialize guild chat conversation
@@ -1970,15 +1999,15 @@ chatInput:SetScript("OnEnterPressed", function(self)
         local convo = conversations[activeConvo]
         if convo then
             if convo.chatType == "GUILD" then
-                SendChatMessage(msg, "GUILD")
+                ns.SendChat(msg, "GUILD")
             elseif convo.chatType == "WHISPER" then
-                SendChatMessage(msg, "WHISPER", nil, convo.name)
+                ns.SendChat(msg, "WHISPER", nil, convo.target or convo.name)
             elseif convo.chatType == "PARTY" then
-                SendChatMessage(msg, "PARTY")
+                ns.SendChat(msg, "PARTY")
             elseif convo.chatType == "RAID" then
-                SendChatMessage(msg, "RAID")
+                ns.SendChat(msg, "RAID")
             elseif convo.chatType == "INSTANCE_CHAT" then
-                SendChatMessage(msg, "INSTANCE_CHAT")
+                ns.SendChat(msg, "INSTANCE_CHAT")
             end
         end
         self:SetText("")
@@ -2131,16 +2160,16 @@ local function GetAllKnownNames()
     local names = {}
     local seen = {}
     -- BNet friends
-    local numBNet = BNGetNumFriends()
+    local numBNet = BNGetNumFriends and BNGetNumFriends() or 0
     for i = 1, numBNet do
         local acctInfo = C_BattleNet.GetFriendAccountInfo(i)
         if acctInfo then
             local gameInfo = acctInfo.gameAccountInfo
-            if gameInfo and gameInfo.characterName then
-                local name = Ambiguate(gameInfo.characterName, "short")
+            if gameInfo and ns.SameGame(gameInfo) then
+                local name = ns.FriendId(gameInfo.characterName, gameInfo.realmName)
                 if not seen[name:lower()] then
                     seen[name:lower()] = true
-                    local label = name
+                    local label = ns.Display(name)
                     if acctInfo.accountName then
                         label = name .. " |cff888888(" .. acctInfo.accountName .. ")|r"
                     end
@@ -2157,10 +2186,10 @@ local function GetAllKnownNames()
     for i = 1, numChar do
         local info = C_FriendList.GetFriendInfoByIndex(i)
         if info and info.name then
-            local name = Ambiguate(info.name, "short")
+            local name = ns.SenderId(info.name)
             if not seen[name:lower()] then
                 seen[name:lower()] = true
-                local label = name
+                local label = ns.Display(name)
                 if info.connected then label = label .. " |cff33ff99*|r" end
                 table.insert(names, { name = name, label = label, online = info.connected })
             end
@@ -2172,10 +2201,10 @@ local function GetAllKnownNames()
         for i = 1, numGuild do
             local fullName, _, _, _, _, _, _, _, isOnline = GetGuildRosterInfo(i)
             if fullName then
-                local name = Ambiguate(fullName, "short")
+                local name = ns.SenderId(fullName)
                 if not seen[name:lower()] then
                     seen[name:lower()] = true
-                    local label = name .. " |cff33ff99(Guild)|r"
+                    local label = ns.Display(name) .. " |cff33ff99(Guild)|r"
                     table.insert(names, { name = name, label = label, online = isOnline })
                 end
             end
@@ -2183,9 +2212,10 @@ local function GetAllKnownNames()
     end
     -- Existing conversations
     for _, convo in pairs(conversations) do
-        if convo.chatType == "WHISPER" and not seen[convo.name:lower()] then
-            seen[convo.name:lower()] = true
-            table.insert(names, { name = convo.name, label = convo.name .. " |cff888888(Recent)|r", online = false })
+        local target = convo.target or convo.name
+        if convo.chatType == "WHISPER" and not seen[target:lower()] then
+            seen[target:lower()] = true
+            table.insert(names, { name = target, label = convo.name .. " |cff888888(Recent)|r", online = false })
         end
     end
     -- Sort: addon users first, then online, then alpha
@@ -2284,8 +2314,7 @@ local function OpenNewChat()
         scrollFrame = ncFriendScroll,
         rowOpts = { showSeparator = true },
         onClick = function(_, target)
-            local convoId = "dm:" .. target
-            GetConvo(convoId, target, "WHISPER")
+            local _, convoId = WhisperConvo(target)
             RefreshConvoList()
             newChatView:Hide()
             OpenConvo(convoId)
@@ -2305,9 +2334,13 @@ end
 StartChatWithName = function(input)
     local name = strtrim(input or "")
     if name == "" then return end
-    name = name:sub(1, 1):upper() .. name:sub(2)
-    local convoId = "dm:" .. name
-    GetConvo(convoId, name, "WHISPER")
+    -- Names start with a capital (on WoW Forever both words do); a realm is kept as typed.
+    if ns.FOREVER then
+        name = name:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b end)
+    else
+        name = name:sub(1, 1):upper() .. name:sub(2)
+    end
+    local _, convoId = WhisperConvo(name)
     RefreshConvoList()
     newChatView:Hide()
     acDropdown:Hide()
@@ -2488,30 +2521,25 @@ end
 -- Listen for chat events
 ---------------------------------------------------------------------------
 local msgEvents = CreateFrame("Frame")
-msgEvents:RegisterEvent("CHAT_MSG_GUILD")
-msgEvents:RegisterEvent("CHAT_MSG_GUILD_ACHIEVEMENT")
-msgEvents:RegisterEvent("CHAT_MSG_PARTY")
-msgEvents:RegisterEvent("CHAT_MSG_PARTY_LEADER")
-msgEvents:RegisterEvent("CHAT_MSG_RAID")
-msgEvents:RegisterEvent("CHAT_MSG_RAID_LEADER")
-msgEvents:RegisterEvent("CHAT_MSG_INSTANCE_CHAT")
-msgEvents:RegisterEvent("CHAT_MSG_INSTANCE_CHAT_LEADER")
-msgEvents:RegisterEvent("CHAT_MSG_WHISPER")
-msgEvents:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+-- (each on its own: a client without one of them, e.g. WoW Forever, skips just that one)
+for _, ev in ipairs({ "CHAT_MSG_GUILD", "CHAT_MSG_GUILD_ACHIEVEMENT", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM" }) do
+    ns.TryRegister(msgEvents, ev)
+end
 
 -- Track messages we've already handled (to avoid duplicates from dual-hook)
 local handledMsgIds = {}
 local handledCleanupTimer = 0
 
 local function HandleWhisper(msg, sender, guid)
-    local name = Ambiguate(sender, "short")
+    local convo, convoId = WhisperConvo(sender)
+    local name = convo.name
     local color = "33ff99"
     if guid and guid ~= "" then
         local _, classFile = GetPlayerInfoByGUID(guid)
         if classFile then color = GetClassColorHex(classFile) end
     end
-    local convoId = "dm:" .. name
-    local convo = GetConvo(convoId, name, "WHISPER")
     local msgData = { text = msg, sender = name, isMe = false, time = date("%H:%M"), color = color }
     table.insert(convo.messages, msgData)
     if activeConvo == convoId then
@@ -2524,10 +2552,8 @@ local function HandleWhisper(msg, sender, guid)
 end
 
 local function HandleWhisperInform(msg, sender)
-    local target = Ambiguate(sender, "short")
-    local convoId = "dm:" .. target
+    local convo, convoId = WhisperConvo(sender)
     local playerName = UnitName("player")
-    local convo = GetConvo(convoId, target, "WHISPER")
     local msgData = { text = msg, sender = playerName, isMe = true, time = date("%H:%M"), color = "88bbff" }
     table.insert(convo.messages, msgData)
     if activeConvo == convoId then
@@ -2538,14 +2564,14 @@ end
 
 msgEvents:SetScript("OnEvent", function(self, event, msg, sender, ...)
     if event == "CHAT_MSG_GUILD" then
-        local name = Ambiguate(sender, "short")
+        local name = ns.Display(ns.SenderId(sender) or sender)
         local _, _, _, _, _, _, _, _, _, _, lineID, guid = ...
         local color = "33ff99"
         if guid and guid ~= "" then
             local _, classFile = GetPlayerInfoByGUID(guid)
             if classFile then color = GetClassColorHex(classFile) end
         end
-        local isMe = (name == UnitName("player"))
+        local isMe = ns.IsMe(sender)
         local convo = GetConvo("guild", "Guild Chat", "GUILD")
         local msgData = { text = msg, sender = name, isMe = isMe, time = date("%H:%M"), color = color }
         table.insert(convo.messages, msgData)
@@ -2558,7 +2584,7 @@ msgEvents:SetScript("OnEvent", function(self, event, msg, sender, ...)
         RefreshConvoList()
 
     elseif event == "CHAT_MSG_GUILD_ACHIEVEMENT" then
-        local name = Ambiguate(sender, "short")
+        local name = ns.Display(ns.SenderId(sender) or sender)
         local convo = GetConvo("guild", "Guild Chat", "GUILD")
         local msgData = { text = name .. " earned: " .. msg, sender = "System", isMe = false, time = date("%H:%M"), color = "ffff00" }
         table.insert(convo.messages, msgData)
@@ -2571,7 +2597,7 @@ msgEvents:SetScript("OnEvent", function(self, event, msg, sender, ...)
 
     elseif event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_PARTY_LEADER"
         or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_RAID_LEADER" then
-        local name = Ambiguate(sender, "short")
+        local name = ns.Display(ns.SenderId(sender) or sender)
         local _, _, _, _, _, _, _, _, _, _, lineID, guid = ...
         local color = "33ff99"
         if guid and guid ~= "" then
@@ -2583,7 +2609,7 @@ msgEvents:SetScript("OnEvent", function(self, event, msg, sender, ...)
         local convoName = isRaid and "Raid Chat" or "Party Chat"
         local chatType = isRaid and "RAID" or "PARTY"
         local prefix = isRaid and "[Raid] " or "[Party] "
-        local isMe = (name == UnitName("player"))
+        local isMe = ns.IsMe(sender)
         local convo = GetConvo(convoId, convoName, chatType)
         local msgData = { text = msg, sender = name, isMe = isMe, time = date("%H:%M"), color = color }
         table.insert(convo.messages, msgData)
@@ -2596,14 +2622,14 @@ msgEvents:SetScript("OnEvent", function(self, event, msg, sender, ...)
         RefreshConvoList()
 
     elseif event == "CHAT_MSG_INSTANCE_CHAT" or event == "CHAT_MSG_INSTANCE_CHAT_LEADER" then
-        local name = Ambiguate(sender, "short")
+        local name = ns.Display(ns.SenderId(sender) or sender)
         local _, _, _, _, _, _, _, _, _, _, _, guid = ...
         local color = "33ff99"
         if guid and guid ~= "" then
             local _, classFile = GetPlayerInfoByGUID(guid)
             if classFile then color = GetClassColorHex(classFile) end
         end
-        local isMe = (name == UnitName("player"))
+        local isMe = ns.IsMe(sender)
         local convo = GetConvo("instance", "Instance Chat", "INSTANCE_CHAT")
         local msgData = { text = msg, sender = name, isMe = isMe, time = date("%H:%M"), color = color }
         table.insert(convo.messages, msgData)
@@ -2634,7 +2660,7 @@ end)
 -- Secondary hook: ChatFrame_AddMessageEventFilter fires BEFORE any addon can
 -- filter or suppress the message. This guarantees we see every whisper even if
 -- another addon (like WIM) intercepts the event pipeline.
-ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER", function(self, event, msg, sender, ...)
+ns.AddChatFilter("CHAT_MSG_WHISPER", function(self, event, msg, sender, ...)
     local _, _, _, _, _, _, _, _, lineID, guid = ...
     local msgKey = "w:" .. (lineID or "") .. ":" .. msg
     if not handledMsgIds[msgKey] then
@@ -2644,7 +2670,7 @@ ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER", function(self, event, msg, s
     return false  -- never filter; just observe
 end)
 
-ChatFrame_AddMessageEventFilter("CHAT_MSG_WHISPER_INFORM", function(self, event, msg, sender, ...)
+ns.AddChatFilter("CHAT_MSG_WHISPER_INFORM", function(self, event, msg, sender, ...)
     local _, _, _, _, _, _, _, _, lineID = ...
     local msgKey = "wi:" .. (lineID or "") .. ":" .. msg
     if not handledMsgIds[msgKey] then
@@ -2701,7 +2727,7 @@ phone:SetScript("OnEvent", function(self, event)
             self:SetScale(HearthPhoneDB.phoneScale)
         end
         -- Apply saved gallery images
-        PhoneGalleryApp:ApplyWallpapers()
+        if PhoneGalleryApp then PhoneGalleryApp:ApplyWallpapers() end
     end
     UpdateStatusBar()
 end)
@@ -2726,7 +2752,7 @@ phone:SetScript("OnUpdate", function(self, dt)
         UpdateStatusBar()
         UpdateWidget()
         if phoneLocked then UpdateLockScreen() end
-        WowSoFitApp:Update()
+        if WowSoFitApp then WowSoFitApp:Update() end
         -- Auto-lock check
         local timeout = HearthPhoneDB and HearthPhoneDB.autoLockSeconds or 0
         if timeout > 0 and not phoneLocked and phone:IsVisible() then

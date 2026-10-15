@@ -22,6 +22,27 @@ Not shipped (`.pkgmeta` ignores `dev/`).
 
 Retail: `Name-Realm`, realm without spaces or dashes (`Bob-ArgentDawn`). WoW Forever (interface version under 100000): the name alone, two words (`First Last`), because Forever has no realms. Build ids from parts (`ns.Id(name, realm)`, `ns.UnitId(unit)`). Never split a name at a space; on Retail only at the LAST dash. Show names with `ns.Display(id)`, which hides your own realm.
 
+Every file uses the same helpers (Core\Init.lua), never its own:
+
+| Helper | For |
+| --- | --- |
+| `ns.Me()` | your id (never `UnitFullName` + realm: on Forever that adds the ruleset) |
+| `ns.SenderId(raw)` | the id behind any name string WoW gives (chat/addon sender, friend list, guild roster, typed names) |
+| `ns.IsMe(raw)`, `ns.SameId(a, b)` | comparisons (never `Ambiguate(x, "short")` as identity: namesakes on two realms become one, and a Forever dash name gets cut) |
+| `ns.FriendId(char, realm)` | Battle.net / friend-list character + realm (on Forever the realm is a ruleset and is dropped) |
+| `ns.SameGame(gameAccountInfo)` | a Battle.net friend in this same game (a Retail friend can't be reached from Forever) |
+
+Whisper and SendAddonMessage targets are ids. Messages conversations are keyed `dm:<id>` and keep `convo.target` (id) apart from `convo.name` (shown).
+
+## Retail and WoW Forever
+
+- `HearthPhone.toc` has `## Interface: 16001, 120100`, plus `HearthPhone_Forever.toc` with `16001` (Forever picks it). Never a `_Mainline.toc`: Forever runs on the Retail engine, picks `_Mainline` and calls the addon incompatible.
+- On this machine `_classic_beta_\Interface\AddOns\HearthPhone` is a junction to the Retail folder (one source).
+- Apps that need a system one game lacks have `requires` in `apps` (HearthPhone.lua): Toys (toy box), Camera (S.E.L.F.I.E. toy, Retail only), DPS Meter (`C_DamageMeter`), Wowstagram (the addon).
+- The combat log (`COMBAT_LOG_EVENT_UNFILTERED`) is Blizzard-only on Midnight and Forever: registering it gives the "blocked from an action" popup. The DPS Meter reads `C_DamageMeter` only.
+- Load-time calls a client might lack are guarded: chat events (`ns.TryRegister`), chat filters (`ns.AddChatFilter`), `SendChatMessage` (`ns.SendChat`), the jump hook, atlas icons (texture fallbacks), toy box / mount journal / flyouts in Uber.
+- Unknown until seen in game: whether Forever has `C_DamageMeter`, the toy box, the mount journal, the calendar, and the post-Classic music files (Music app). Each degrades quietly.
+
 ## Social wire messages
 
 Everything goes out on the realm channel and `GUILD` (a guild-only post only on `GUILD`). Doubles are ignored on arrival. The Guild feed is posts whose author is on your guild roster. Fields are separated by `\031`.

@@ -2,12 +2,14 @@
 
 A smartphone addon for World of Warcraft. Gives your character a fully functional phone with apps, games, messaging, and social features — all inside the game.
 
-![WoW](https://img.shields.io/badge/World%20of%20Warcraft-Retail-blue)
+![WoW](https://img.shields.io/badge/World%20of%20Warcraft-Retail-blue) ![WoW Forever](https://img.shields.io/badge/WoW-Forever-orange)
+
+Works on **Retail** and **WoW Forever**. Apps that need something one game doesn't have hide themselves there: Toys (toy box), Camera (the S.E.L.F.I.E. toy, Retail only), DPS Meter (the game's built-in damage meter) and Wowstagram (needs the Wowstagram addon).
 
 ## Installation
 
 1. Download the latest release from [Releases](../../releases)
-2. Extract the folder into `World of Warcraft/_retail_/Interface/AddOns/`
+2. Extract the folder into your game's `Interface/AddOns/` folder (`_retail_` for Retail, the WoW Forever client's own folder for Forever)
 3. Make sure the folder is named `HearthPhone`
 4. Restart WoW or type `/reload`
 

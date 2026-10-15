@@ -1,6 +1,8 @@
 -- PhoneCall - Call system for HearthPhone
 -- Uses custom chat channels and addon messaging for signaling.
 
+local _, ns = ...
+
 PhoneCallApp = {}
 
 local ADDON_PREFIX = "PhoneCall"
@@ -29,10 +31,7 @@ local contactSearchText = ""
 -- Helpers
 -- ============================================================
 local function GetMyName()
-    local name, realm = UnitFullName("player")
-    realm = realm or GetNormalizedRealmName() or ""
-    if realm ~= "" then return name .. "-" .. realm end
-    return name
+    return ns.Me()
 end
 
 local function FormatTime(sec)
@@ -198,7 +197,7 @@ end
 -- ============================================================
 local function OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= ADDON_PREFIX then return end
-    if PhonePresence.NamesMatch(sender, GetMyName()) then return end
+    if ns.IsMe(sender) then return end
 
     local msgType = strsplit(":", message, 2)
     local function isTarget(s) return PhonePresence.NamesMatch(s, callTarget) end
@@ -309,18 +308,8 @@ function PhoneCallApp:Init(parentFrame)
         elseif event == "BN_CHAT_MSG_ADDON" then
             local prefix, message, _, senderID = ...
             if prefix ~= ADDON_PREFIX then return end
-            local acctInfo = C_BattleNet.GetGameAccountInfoByID(senderID)
-            if acctInfo and acctInfo.characterName then
-                local sender = acctInfo.characterName
-                if acctInfo.realmName and acctInfo.realmName ~= "" then
-                    local myRealm = GetNormalizedRealmName() or ""
-                    local theirRealm = acctInfo.realmName:gsub("%s+", "")
-                    if theirRealm ~= myRealm then
-                        sender = sender .. "-" .. theirRealm
-                    end
-                end
-                OnAddonMessage(prefix, message, "BN", sender)
-            end
+            local sender = PhonePresence and PhonePresence.ResolveBNetSender(senderID)
+            if sender then OnAddonMessage(prefix, message, "BN", sender) end
         end
     end)
 

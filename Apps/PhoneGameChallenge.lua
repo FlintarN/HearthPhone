@@ -2,10 +2,11 @@
 -- Handles: challenge, accept/decline, game data sync, forfeit
 -- Games register themselves and get callbacks for state changes.
 
+local _, ns = ...
+
 PhoneGameChallenge = {}
 
 local ADDON_PREFIX = "PhoneGame"
-local myName
 
 -- Registered games: [gameId] = { name, onStart, onData, onEnd }
 local registeredGames = {}
@@ -29,16 +30,9 @@ local onSessionEnd = nil         -- function(reason)
 -- ============================================================
 -- Helpers
 -- ============================================================
+-- (not cached: early in the login WoW may not know your realm yet)
 local function GetMyName()
-    if myName then return myName end
-    local name, realm = UnitFullName("player")
-    realm = realm or GetNormalizedRealmName() or ""
-    if realm ~= "" then
-        myName = name .. "-" .. realm
-    else
-        myName = name
-    end
-    return myName
+    return ns.Me()
 end
 
 local function NamesMatch(a, b)
@@ -211,7 +205,7 @@ end
 -- ============================================================
 local function OnAddonMessage(prefix, message, channel, sender)
     if prefix ~= ADDON_PREFIX then return end
-    if NamesMatch(sender, GetMyName()) then return end
+    if ns.IsMe(sender) then return end
 
     local msgType, data = strsplit(":", message, 2)
 
@@ -238,9 +232,9 @@ local function OnAddonMessage(prefix, message, channel, sender)
         }
 
         if game.onIncoming then
-            game.onIncoming(Ambiguate(sender, "short"), game.name)
+            game.onIncoming(ns.Display(ns.SenderId(sender)), game.name)
         elseif onIncomingChallenge then
-            onIncomingChallenge(Ambiguate(sender, "short"), game.name)
+            onIncomingChallenge(ns.Display(ns.SenderId(sender)), game.name)
         end
 
     elseif msgType == "ACCEPT" then

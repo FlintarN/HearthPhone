@@ -25,9 +25,28 @@ local GROUND_TYPES = { [230] = true, [241] = true, [284] = true }
 local FLYING_TYPES = { [248] = true }
 local AQUATIC_TYPES = { [254] = true, [269] = true }
 
+-- What this client has (WoW Forever may have no toy box, mount journal or flyouts).
+local function HasToyBox()
+    return C_ToyBox ~= nil and C_ToyBox.GetToyInfo ~= nil and PlayerHasToy ~= nil
+end
+
+-- A toy you have and can use now.
+local function OwnToy(id)
+    return HasToyBox() and PlayerHasToy(id) and C_ToyBox.IsToyUsable(id)
+end
+
+-- numSlots, known of a spell flyout (0, false when the client has none).
+local function Flyout(id)
+    if not GetFlyoutInfo then return 0, false end
+    local ok, _, _, numSlots, known = pcall(GetFlyoutInfo, id)
+    if not ok then return 0, false end
+    return numSlots or 0, known
+end
+
 local function LoadMounts()
     wipe(mountList)
-    local ids = C_MountJournal.GetMountIDs()
+    if not (C_MountJournal and C_MountJournal.GetMountIDs) then return end
+    local ids = C_MountJournal.GetMountIDs() or {}
     for _, id in ipairs(ids) do
         local name, spellID, icon, isActive, isUsable, sourceType, isFavorite,
               isFactionSpecific, faction, shouldHideOnChar, isCollected, mountID =
@@ -195,10 +214,10 @@ end
 
 local function DoSummon()
     if selectedMount then
-        C_MountJournal.SummonByID(selectedMount.id)
+        if C_MountJournal then C_MountJournal.SummonByID(selectedMount.id) end
         etaFs:SetText("|cff888888" .. flavorTexts[math.random(#flavorTexts)] .. "|r")
     else
-        C_MountJournal.SummonByID(0)
+        if C_MountJournal then C_MountJournal.SummonByID(0) end
         etaFs:SetText("|cff888888Finding you a ride...|r")
     end
 end
@@ -353,7 +372,7 @@ local function LoadTeleports()
     local _, playerClass = UnitClass("player")
     local _, playerRace = UnitRace("player")
     local playerFaction = UnitFactionGroup("player")
-    local IsSpellKnown = C_SpellBook.IsSpellKnown
+    local IsSpellKnown = (C_SpellBook and C_SpellBook.IsSpellKnown) or _G.IsSpellKnown or function() return false end
     local added = {}
 
     local function addEntry(entry, cat)
@@ -374,7 +393,7 @@ local function LoadTeleports()
     end
 
     for _, toyId in ipairs(hearthstoneToys) do
-        if not added[toyId] and PlayerHasToy(toyId) and C_ToyBox.IsToyUsable(toyId) then
+        if not added[toyId] and OwnToy(toyId) then
             local _, toyName, toyIcon = C_ToyBox.GetToyInfo(toyId)
             if toyName then
                 addEntry({ name = toyName, icon = toyIcon or 134414, actionType = "item", actionValue = "item:" .. toyId }, "hearth")
@@ -399,7 +418,7 @@ local function LoadTeleports()
 
     -- ---- Mage Teleports & Portals (flyout-based) ----
     for _, mf in ipairs(mageFlyouts) do
-        local _, _, numSlots, flyoutKnown = GetFlyoutInfo(mf.flyoutId)
+        local numSlots, flyoutKnown = Flyout(mf.flyoutId)
         if flyoutKnown and numSlots and numSlots > 0 then
             for i = 1, numSlots do
                 local spellId = select(1, GetFlyoutSlotInfo(mf.flyoutId, i))
@@ -416,7 +435,7 @@ local function LoadTeleports()
     -- ---- Dungeon Portals (Hero's Path flyouts, grouped by expansion) ----
     local flyoutSpellsSeen = {}
     for _, hp in ipairs(heroPathFlyouts) do
-        local _, _, numSlots, flyoutKnown = GetFlyoutInfo(hp.flyoutId)
+        local numSlots, flyoutKnown = Flyout(hp.flyoutId)
         if flyoutKnown and numSlots and numSlots > 0 then
             for i = 1, numSlots do
                 local spellId = select(1, GetFlyoutSlotInfo(hp.flyoutId, i))
@@ -446,7 +465,7 @@ local function LoadTeleports()
     -- ---- Items & Toys ----
     for _, itemId in ipairs(itemTeleportIds) do
         if not added[itemId] then
-            local isToy = C_ToyBox.GetToyInfo(itemId) ~= nil
+            local isToy = HasToyBox() and C_ToyBox.GetToyInfo(itemId) ~= nil
             local hasToy = isToy and PlayerHasToy(itemId)
             local hasItem = (C_Item.GetItemCount(itemId) or 0) > 0
             if isToy and hasToy then
@@ -468,7 +487,7 @@ local function LoadTeleports()
     end
 
     for _, toyId in ipairs(toyTeleportIds) do
-        if not added[toyId] and PlayerHasToy(toyId) and C_ToyBox.IsToyUsable(toyId) then
+        if not added[toyId] and OwnToy(toyId) then
             local _, toyName, toyIcon = C_ToyBox.GetToyInfo(toyId)
             if toyName then
                 addEntry({ name = toyName, icon = toyIcon or 134400, actionType = "item", actionValue = "item:" .. toyId }, "items")
@@ -479,7 +498,7 @@ local function LoadTeleports()
 
     -- ---- Engineering Wormholes ----
     for _, toyId in ipairs(wormholeIds) do
-        if not added[toyId] and PlayerHasToy(toyId) and C_ToyBox.IsToyUsable(toyId) then
+        if not added[toyId] and OwnToy(toyId) then
             local _, toyName, toyIcon = C_ToyBox.GetToyInfo(toyId)
             if toyName then
                 addEntry({ name = toyName, icon = toyIcon or 134065, actionType = "item", actionValue = "item:" .. toyId }, "engi")

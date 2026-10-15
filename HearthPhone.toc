@@ -1,4 +1,4 @@
-## Interface: 120001
+## Interface: 16001, 120100
 ## Title: HearthPhone
 ## Notes: A phone-style UI panel for quick access to Blizzard panels
 ## Author: FlintarN
