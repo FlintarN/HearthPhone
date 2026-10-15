@@ -89,3 +89,14 @@ Posts come back as Wowstagram's own tables. HearthPhone treats them as read-only
 - `Open(page, arg)` takes "feed", "search", "studio", "activity", "profile" or "settings", plus "post" (arg: post id) and "person" (arg: id).
 - `NewScroller`: put each picture in `row.pics` and set `pic.rowY` to its distance from the row's top, or the cropping is off. The options are documented at the top of `UI/Scroller.lua`.
 - `Crop` and the Scroller use the frame's own units, so a scaled parent is fine. Call `RefreshPictures()` after the phone's scale changes.
+
+## Addition (2026-10-15): every Studio tool on the phone
+
+Made in Wowstagram's `Core/API.lua` by HearthPhone's session (local, not committed; Wowstagram's own tests pass: 429). Additive, `VERSION` stays 1:
+
+- `Options()` also returns `motions`, `overlays`, `decos` (Studio's "Frame"), `lenses`, `faces`, `stickers`, `textStyles` (each `{ key, label, icon?, coords?, color? }`) and `maxStickers`, `maxText`, `maxPeople`.
+- `Candidates()`: who can be added to a group picture now (`{ unit, id }`: target, then group).
+- `AddPerson(look, unit, cb)`: adds that player to a decoded look (race, body, outfit read async, then `cb()`), spreading everyone out like Studio's Arrange.
+- `RemovePerson(look, id)`.
+
+Please review, add a line to Wowstagram's CHANGELOG/README API section and a test for the new calls, and commit with Wowstagram's next release.

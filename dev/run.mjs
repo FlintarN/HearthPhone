@@ -844,11 +844,27 @@ if (!WG_FILES) {
     local filters = WowstagramAPI.Options().filters
     T.Pick("filter", 2)
     check(T.look().filter == filters[2].key, "another tool, another pick")
+    -- Studio's other tools, right here on the phone
+    local o = WowstagramAPI.Options()
+    T.Pick("motion", 2)
+    check(T.look().motion == o.motions[2].key, "Motion: " .. tostring(T.look().motion))
+    T.Pick("deco", 3)
+    check(T.look().deco == o.decos[3].key, "Frame: " .. tostring(T.look().deco))
+    T.Pick("lens", 2)
+    check(T.look().lens == o.lenses[2].key, "Lens: " .. tostring(T.look().lens))
+    T.Pick("sticker", 1)
+    check(#T.look().stickers == 1 and T.look().stickers[1].key == o.stickers[1].key, "a sticker goes on the picture")
+    T.Pick("text", 2)
+    check(T.look().text and T.look().text.style == o.textStyles[2].key, "Text: a style")
+    T.look().text.text = "Hello Azeroth"
     T.SetCaption("From my phone #hearthphone")
     T.Share()
     local feed = WowstagramAPI.Feed()
     check(#feed == 1 and feed[1].author == WowstagramAPI.Me(), "the picture is posted as me")
     check(feed[1] and feed[1].caption == "From my phone #hearthphone", "with the caption")
+    local posted = WowstagramAPI.Decode(feed[1].look)
+    check(posted.motion and #posted.stickers == 1 and posted.text and posted.text.text == "Hello Azeroth",
+        "motion, sticker and text are in the posted picture")
   `);
   await Tick(1, 4);
   await W2.run(`
