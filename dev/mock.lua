@@ -449,3 +449,5 @@ function _methods:SetScrollChild(c) self._scrollChild = c end
 function _methods:GetScrollChild() return self._scrollChild end
 function _methods:SetVerticalScroll(y) self._scroll = y end
 function _methods:GetVerticalScroll() return self._scroll or 0 end
+-- WoW globals for string and table helpers.
+format = format or string.format

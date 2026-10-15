@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -395,6 +395,60 @@ await Tick(1, 3);
 await G.run(`check(PhonePresence:HasAddon("Zal Arer"), "the ping's answer marks my friend as a HearthPhone user")`);
 await F.run(`check(PhonePresence:HasAddon("Tor Vane") and not PhonePresence:HasAddon("Tor"), "and they know me, by my whole name only")`);
 
+section('Tetris: Guideline rules');
+await A.run(`
+  HearthPhoneDB = HearthPhoneDB or {}
+  local T = PhoneTetrisGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 259)
+  PhoneTetrisGame:Init(page)
+  page._scripts.OnUpdate(page, 0.01)        -- builds the grid
+  T.Start()
+  local g = T.g
+  -- 7-bag: the first 7 pieces are all different
+  local seen, kinds = {}, { g.piece.kind }
+  for i = 1, 6 do kinds[#kinds + 1] = g.queue[i] end
+  for _, k in ipairs(kinds) do seen[k] = true end
+  local n = 0 for _ in pairs(seen) do n = n + 1 end
+  check(n == 7, "7-bag: one of each piece in the first seven: " .. table.concat(kinds, ""))
+  -- The Guideline gravity curve
+  check(math.abs(T.Gravity(1) - 1) < 1e-9 and T.Gravity(10) < 0.07 and T.Gravity(10) > 0.06, "gravity: 1 s per row at level 1, ~0.064 s at level 10")
+  -- Turning both ways (a T in open space)
+  g.piece = { kind = "T", rot = 0, x = 3, y = 5, resets = 0, lockT = 0, lowest = 5 }
+  T.Key("UP") T.KeyUp("UP")
+  check(g.piece.rot == 1, "Up turns right")
+  T.Key("Z") T.KeyUp("Z") T.Key("Z") T.KeyUp("Z")
+  check(g.piece.rot == 3, "Z turns left")
+  -- Hold: once per piece
+  local before = g.piece.kind
+  T.Key("C") T.KeyUp("C")
+  check(g.hold == before and g.holdUsed, "C holds the piece")
+  local now = g.piece.kind
+  T.Key("C") T.KeyUp("C")
+  check(g.piece.kind == now, "only one hold per piece")
+  -- Lock delay: resting on the floor, it doesn't lock at once
+  g.piece = { kind = "O", rot = 0, x = 4, y = 18, resets = 0, lockT = 0, lowest = 18 }
+  g.fall = 0
+  T.Step(0.2)
+  check(g.piece and g.piece.kind == "O" and g.piece.y == 18, "a landed piece waits (lock delay)")
+  T.Key("LEFT") T.KeyUp("LEFT")
+  T.Step(0.4)
+  check(g.piece and g.piece.kind == "O", "moving resets the lock delay")
+  T.Step(0.2)
+  check(g.board[19][3] == "O", "then it locks")
+  -- A line clear: fill row 19 but two cells, drop an O into them
+  for y = 0, 19 do g.board[y] = {} end
+  for x = 0, 9 do if x ~= 4 and x ~= 5 then g.board[19][x] = "J" g.board[18][x] = "J" end end
+  g.piece = { kind = "O", rot = 0, x = 4, y = 0, resets = 0, lockT = 0, lowest = 0 }
+  g.lines, g.level, g.score = 9, 1, 0
+  T.Key("SPACE") T.KeyUp("SPACE")
+  check(g.flashRows and #g.flashRows == 2, "a hard drop fills two lines")
+  T.Step(0.5)
+  check(g.lines == 11 and g.level == 2, "lines counted, level 2 after 10 lines: " .. g.lines .. "/" .. g.level)
+  check(g.score >= 300, "a Double scores 300 x level: " .. g.score)
+  check(next(g.board[19]) == nil, "the cleared rows are gone")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -513,7 +567,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 
