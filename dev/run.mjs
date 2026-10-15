@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -558,6 +558,36 @@ await A.run(`
   check(S.state().running and not S.state().over, "Space a moment later starts again")
 `);
 
+section('Tic-Tac-Toe: the easy computer, checked moves, score');
+await A.run(`
+  local T = PhoneTicTacToeGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneTicTacToeGame:Init(page)
+  -- Easy computer: takes a win, blocks a loss
+  local b = T.board
+  for i = 1, 9 do b[i] = nil end
+  b[1], b[2] = "O", "O"  b[4], b[5] = "X", "X"
+  check(T.Easy() == 3, "it wins when it can")
+  for i = 1, 9 do b[i] = nil end
+  b[1], b[2] = "X", "X"  b[5] = "O"
+  check(T.Easy() == 3, "it blocks your win")
+  -- A game against a friend: I'm X and go first
+  T.StartPvP("Bram-Silvermoon", true)
+  T.Data("Bram-Silvermoon", "5")
+  check(T.board[5] == nil, "a move from them on my turn is ignored")
+  T.Click(1)
+  T.Data("Bram-Silvermoon", "1")
+  check(T.board[1] == "X", "a move on a taken square is ignored")
+  T.Data("Bram-Silvermoon", "5")
+  check(T.board[5] == "O" and T.state().turn == "X", "their move on their turn counts")
+  T.Data("Bram-Silvermoon", "RESET")
+  check(T.board[1] == "X", "a rematch can't wipe a game in progress")
+  -- Play it out: X 1,2,3 wins
+  T.Click(2) T.Data("Bram-Silvermoon", "9") T.Click(3)
+  check(T.state().over and T.state().tally.me == 1, "a win counts in the score line")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -676,7 +706,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

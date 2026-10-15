@@ -10,6 +10,7 @@ local ADDON_PREFIX = "PhoneGame"
 
 -- Registered games: [gameId] = { name, onStart, onData, onEnd }
 local registeredGames = {}
+PhoneGameChallenge._games = registeredGames -- (for the tests)
 
 -- Session state
 local session = {
@@ -83,6 +84,8 @@ function PhoneGameChallenge:Challenge(targetName, gameId)
     -- Timeout after 20 seconds
     session.timeoutTimer = C_Timer.NewTimer(20, function()
         if session.state == "challenging" then
+            -- (tell them too: a late Accept would leave them in a game alone)
+            if session.opponent then Send(session.opponent, "CANCEL", session.gameId or "") end
             local game2 = registeredGames[session.gameId]
             if game2 and game2.onEnd then game2.onEnd("timeout") end
             if game2 and game2.onResponse then game2.onResponse(false, "timeout")

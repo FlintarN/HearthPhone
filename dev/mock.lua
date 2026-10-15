@@ -464,3 +464,21 @@ C_Timer.NewTicker = function(d, fn)
     C_Timer.After(d, Again)
     return t
 end
+
+-- WoW's Lua 5.1 format takes 12.0 or 12.7 for %d / %x; Lua 5.4 refuses
+-- non-integers. Floor them, as WoW effectively does.
+do
+    local rawformat = string.format
+    local function lenient(fmt, ...)
+        local args = table.pack(...)
+        local i = 0
+        for spec in tostring(fmt):gmatch("%%[-+ #0]*%d*%.?%d*(%a)") do
+            i = i + 1
+            if (spec == "d" or spec == "i" or spec == "x" or spec == "X" or spec == "c") and type(args[i]) == "number" then
+                args[i] = math.floor(args[i])
+            end
+        end
+        return rawformat(fmt, table.unpack(args, 1, args.n))
+    end
+    string.format, format = lenient, lenient
+end

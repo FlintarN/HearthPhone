@@ -26,6 +26,15 @@ local myMark = "X"     -- "X" or "O"
 local opponentName = nil
 local demoActive = false
 
+local ComputerTurn -- (forward)
+
+-- vs the computer: "easy" (it can be beaten) or "hard" (perfect play);
+-- the computer starts every other game. A running score per opponent.
+local aiLevel = "easy"
+local aiStarts = false
+local tally = { me = 0, them = 0, draw = 0 }
+local tallyFs, levelBtn
+
 -- Mode selection UI
 local modeView, gameView
 
@@ -148,9 +157,35 @@ local function AIMove()
     return bestIdx
 end
 
+local function WinningSpot(mark)
+    for _, line in ipairs(WIN_LINES) do
+        local mine, empty = 0, nil
+        for _, i in ipairs(line) do
+            if board[i] == mark then mine = mine + 1 elseif not board[i] then empty = i end
+        end
+        if mine == 2 and empty then return empty end
+    end
+end
+
+local function EasyMove()
+    local spot = WinningSpot("O") or WinningSpot("X")
+    if spot then return spot end
+    if not board[5] and math.random() < 0.8 then return 5 end
+    local free = {}
+    for i = 1, 9 do if not board[i] then free[#free + 1] = i end end
+    return free[math.random(#free)]
+end
+
 -- ============================================================
 -- Place a mark on the board (shared by AI and PvP)
 -- ============================================================
+local function ShowTally()
+    if not tallyFs then return end
+    local them = pvpMode and ShortName(opponentName or "?") or "Computer"
+    tallyFs:SetText(format("|cff88ccffYou %d|r - |cffff6644%d %s|r%s", tally.me, tally.them, them,
+        tally.draw > 0 and format("  |cff888888%d draw%s|r", tally.draw, tally.draw == 1 and "" or "s") or ""))
+end
+
 local function PlaceMark(idx, mark)
     if board[idx] or gameOver then return end
     board[idx] = mark
@@ -159,6 +194,11 @@ local function PlaceMark(idx, mark)
     local winner, line = CheckWinner()
     if winner then
         gameOver = true
+        local mine = pvpMode and myMark or "X"
+        if winner == "draw" then tally.draw = tally.draw + 1
+        elseif winner == mine then tally.me = tally.me + 1
+        else tally.them = tally.them + 1 end
+        ShowTally()
         if winner == "draw" then
             statusText:SetText("|cffffff00Draw!|r")
         elseif pvpMode then
@@ -182,6 +222,23 @@ end
 -- ============================================================
 -- Cell click handler
 -- ============================================================
+-- The computer (O) moves after a moment.
+local computerGame = 0
+ComputerTurn = function()
+    currentTurn = "O"
+    statusText:SetText("|cffff6644Computer thinking...|r")
+    local game = computerGame
+    C_Timer.After(0.3, function()
+        if gameOver or pvpMode or game ~= computerGame then return end
+        local aiIdx = aiLevel == "hard" and AIMove() or EasyMove()
+        if aiIdx then PlaceMark(aiIdx, "O") end
+        if not gameOver then
+            currentTurn = "X"
+            statusText:SetText("|cff88ccffYour turn (X)|r")
+        end
+    end)
+end
+
 local function OnCellClick(idx)
     if gameOver or board[idx] then return end
 
@@ -200,19 +257,7 @@ local function OnCellClick(idx)
         if currentTurn ~= "X" then return end
         PlaceMark(idx, "X")
         if gameOver then return end
-
-        currentTurn = "O"
-        statusText:SetText("|cffff6644AI thinking...|r")
-
-        C_Timer.After(0.3, function()
-            if gameOver then return end
-            local aiIdx = AIMove()
-            if aiIdx then PlaceMark(aiIdx, "O") end
-            if not gameOver then
-                currentTurn = "X"
-                statusText:SetText("|cff88ccffYour turn (X)|r")
-            end
-        end)
+        ComputerTurn()
     end
 end
 
@@ -239,18 +284,35 @@ local function ShowGameView()
     if gameView then gameView:Show() end
 end
 
+-- A new game against the computer; it starts every other one.
+local function NewComputerGame()
+    computerGame = computerGame + 1
+    ResetBoard()
+    ShowTally()
+    if levelBtn then levelBtn:Show() end
+    aiStarts = not aiStarts
+    if aiStarts then
+        ComputerTurn()
+    else
+        statusText:SetText("|cff88ccffYour turn (X)|r")
+    end
+end
+
 local function StartAIGame()
+    if pvpMode or opponentName then tally = { me = 0, them = 0, draw = 0 } end
     pvpMode = false
     myMark = "X"
     opponentName = nil
-    ResetBoard()
-    statusText:SetText("|cff88ccffYour turn (X)|r")
+    aiStarts = true -- (so the first game is yours)
     ShowGameView()
+    NewComputerGame()
 end
 
 local function StartPvPGame(opponent, iGoFirst)
+    if opponentName ~= opponent or not pvpMode then tally = { me = 0, them = 0, draw = 0 } end
     pvpMode = true
     opponentName = opponent
+    if levelBtn then levelBtn:Hide() end
     myMark = iGoFirst and "X" or "O"
     ResetBoard()
     if iGoFirst then
@@ -344,7 +406,8 @@ local function RegisterWithChallenge()
         end,
         onData = function(sender, data)
             if data == "RESET" then
-                -- Opponent wants a rematch - swap marks and reset
+                -- Opponent wants a rematch (only once this game is over) - swap marks and reset
+                if not gameOver then return end
                 myMark = (myMark == "X") and "O" or "X"
                 ResetBoard()
                 currentTurn = "X"
@@ -359,6 +422,8 @@ local function RegisterWithChallenge()
             local idx = tonumber(data)
             if not idx or idx < 1 or idx > 9 then return end
             local opMark = (myMark == "X") and "O" or "X"
+            -- Only their move, on their turn, on an empty square.
+            if gameOver or currentTurn ~= opMark or board[idx] then return end
             PlaceMark(idx, opMark)
             if not gameOver then
                 currentTurn = myMark
@@ -657,7 +722,11 @@ function PhoneTicTacToeGame:Init(parent)
 
     resetBtn:SetScript("OnClick", function()
         if pvpMode then
-            -- In PvP, "New" resets the board for a rematch
+            -- In PvP, "New" is a rematch once this game is over
+            if not gameOver then
+                statusText:SetText("|cff888888Finish this game first|r")
+                return
+            end
             -- Swap who goes first each round
             myMark = (myMark == "X") and "O" or "X"
             ResetBoard()
@@ -669,10 +738,34 @@ function PhoneTicTacToeGame:Init(parent)
             end
             PhoneGameChallenge:SendGameData("RESET")
         else
-            ResetBoard()
-            statusText:SetText("|cff88ccffYour turn (X)|r")
+            NewComputerGame()
         end
     end)
+
+    -- Easy / Hard against the computer
+    levelBtn = CreateFrame("Button", nil, gameView)
+    levelBtn:SetSize(40, 14)
+    levelBtn:SetPoint("TOPRIGHT", -4, -2)
+    local lvbg = levelBtn:CreateTexture(nil, "BACKGROUND")
+    lvbg:SetAllPoints()
+    lvbg:SetColorTexture(0.25, 0.27, 0.33, 0.9)
+    local lvfs = levelBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    lvfs:SetPoint("CENTER")
+    local lvf = lvfs:GetFont()
+    if lvf then lvfs:SetFont(lvf, 8, "OUTLINE") end
+    local function ShowLevel() lvfs:SetText(aiLevel == "hard" and "|cffff6644Hard|r" or "|cff88ff88Easy|r") end
+    aiLevel = HearthPhoneDB and HearthPhoneDB.tttLevel or "easy"
+    ShowLevel()
+    levelBtn:SetScript("OnClick", function()
+        aiLevel = aiLevel == "hard" and "easy" or "hard"
+        if HearthPhoneDB then HearthPhoneDB.tttLevel = aiLevel end
+        ShowLevel()
+    end)
+
+    tallyFs = gameView:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    tallyFs:SetPoint("TOP", statusText, "BOTTOM", 0, -2)
+    local tyf = tallyFs:GetFont()
+    if tyf then tallyFs:SetFont(tyf, 8, "") end
 
     -- Back button
     local backBtn = CreateFrame("Button", nil, gameView)
@@ -822,3 +915,9 @@ SlashCmdList["TTTFAKE"] = function(input)
     end
     print("|cff40c0ff[TicTacToe]|r Fake incoming challenge from " .. fakeName .. "! Accept or Decline on the phone.")
 end
+
+-- (for the tests)
+PhoneTicTacToeGame._test = { board = board, Easy = function() return EasyMove() end,
+    Data = function(sender, data) local def = PhoneGameChallenge._games[GAME_ID] if def then def.onData(sender, data) end end,
+    state = function() return { turn = currentTurn, over = gameOver, myMark = myMark, tally = tally, pvp = pvpMode } end,
+    StartPvP = function(op, first) StartPvPGame(op, first) end, Click = function(i) OnCellClick(i) end }
