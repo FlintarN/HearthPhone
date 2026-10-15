@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -524,6 +524,40 @@ await A.run(`
   check(HearthPhoneDB.minesBest ~= nil, "the best time is saved")
 `);
 
+section('Snake: tail, quick turns, restart');
+await A.run(`
+  local S = PhoneSnakeGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  PhoneSnakeGame:Init(page)
+  PhoneSnakeGame:OnShow()
+  S.Key("SPACE")
+  check(S.state().running, "Space starts a game")
+  -- A square snake chasing its own tail: the tail moves away, so no crash
+  S.setSnake({ { x = 5, y = 5 }, { x = 5, y = 6 }, { x = 6, y = 6 }, { x = 6, y = 5 } })
+  S.state().dir.x, S.state().dir.y = 1, 0   -- (heading right, into where the tail is now)
+  S.setFood(1, 1)
+  S.Tick()
+  check(S.state().running and S.state().snake[1].x == 6 and S.state().snake[1].y == 5, "moving into the tail's old cell is fine")
+  -- Two quick turns both count (up, then left)
+  S.setSnake({ { x = 8, y = 10 }, { x = 7, y = 10 }, { x = 6, y = 10 } })
+  S.state().dir.x, S.state().dir.y = 1, 0
+  S.Key("UP") S.Key("LEFT")
+  check(#S.state().turns == 2, "a quick double turn is queued, not lost")
+  S.Tick() S.Tick()
+  check(S.state().snake[1].x == 7 and S.state().snake[1].y == 9, "and both are taken, one per step")
+  -- Crash into the wall; a held arrow key doesn't restart
+  S.setSnake({ { x = 1, y = 3 }, { x = 2, y = 3 } })
+  S.state().dir.x, S.state().dir.y = -1, 0
+  S.Tick()
+  check(S.state().over, "the wall ends the game")
+  S.Key("LEFT")
+  S.Key("SPACE")
+  check(S.state().over, "no restart from a held key or right after the crash")
+  Advance(1)
+  S.Key("SPACE")
+  check(S.state().running and not S.state().over, "Space a moment later starts again")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -642,7 +676,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

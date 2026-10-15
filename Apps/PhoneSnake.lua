@@ -4,7 +4,9 @@ local _, ns = ...
 local CELL = 10
 local GRID_W = 16
 local GRID_H = 20
-local TICK_RATE = 0.15
+-- Faster as the snake grows (as in Fun 'n' Games): 0.14 s a step down to 0.06.
+local function StepTime(len) return math.max(0.06, 0.14 - len * 0.002) end
+local RESTART_WAIT = 0.6 -- after a crash, a held key doesn't start a new game at once
 
 -- Global table so HearthPhone can detect us
 PhoneSnakeGame = {}
@@ -14,9 +16,11 @@ local cells = {}
 local snake = {}
 local food = nil
 local dir = { x = 1, y = 0 }
-local nextDir = { x = 1, y = 0 }
+local turns = {}       -- queued turns (two at most), so quick double-taps work
 local gameRunning = false
 local gameover = false
+local paused = false
+local overAt = 0
 local score = 0
 local tickTimer = 0
 
@@ -85,9 +89,10 @@ local function StartGame()
         table.insert(snake, { x = startX - i, y = startY })
     end
     dir = { x = 1, y = 0 }
-    nextDir = { x = 1, y = 0 }
+    turns = {}
     score = 0
     gameover = false
+    paused = false
     gameRunning = true
     tickTimer = 0
     SpawnFood()
@@ -98,14 +103,17 @@ end
 local function GameOver()
     gameRunning = false
     gameover = true
-    msgText:SetText("|cffff4444GAME OVER|r\nPress any key")
+    overAt = GetTime()
+    local best = HearthPhoneDB and HearthPhoneDB.snakeBest or 0
+    if HearthPhoneDB and score > best then HearthPhoneDB.snakeBest = score end
+    msgText:SetText("|cffff4444GAME OVER|r\n" .. (score > best and "|cffffd700New best!|r" or ("Best: " .. best))
+        .. "\n|cff888888Space to play again|r")
 end
 
 local function Tick()
     if not gameRunning then return end
 
-    dir.x = nextDir.x
-    dir.y = nextDir.y
+    if #turns > 0 then dir = table.remove(turns, 1) end
 
     local head = snake[1]
     local nx = head.x + dir.x
@@ -117,9 +125,10 @@ local function Tick()
         return
     end
 
-    -- Self collision
-    for _, s in ipairs(snake) do
-        if s.x == nx and s.y == ny then
+    -- Self collision (the tail moves away this step, unless the snake grows)
+    local eating = food and nx == food.x and ny == food.y
+    for i, s in ipairs(snake) do
+        if s.x == nx and s.y == ny and (i < #snake or eating) then
             GameOver()
             return
         end
@@ -139,24 +148,30 @@ local function Tick()
     DrawGame()
 end
 
+local DIRS = { W = { 0, -1 }, UP = { 0, -1 }, S = { 0, 1 }, DOWN = { 0, 1 }, A = { -1, 0 }, LEFT = { -1, 0 },
+    D = { 1, 0 }, RIGHT = { 1, 0 } }
+
 local function HandleKey(key)
     if gameover then
-        StartGame()
+        -- (a key still held from the crash doesn't count)
+        if key == "SPACE" and GetTime() - overAt >= RESTART_WAIT then StartGame() end
         return
     end
     if not gameRunning then
         StartGame()
         return
     end
-
-    if key == "W" or key == "UP" then
-        if dir.y ~= 1 then nextDir = { x = 0, y = -1 } end
-    elseif key == "S" or key == "DOWN" then
-        if dir.y ~= -1 then nextDir = { x = 0, y = 1 } end
-    elseif key == "A" or key == "LEFT" then
-        if dir.x ~= 1 then nextDir = { x = -1, y = 0 } end
-    elseif key == "D" or key == "RIGHT" then
-        if dir.x ~= -1 then nextDir = { x = 1, y = 0 } end
+    if key == "P" then
+        paused = not paused
+        msgText:SetText(paused and "|cff88ff88Paused|r\n|cff888888P to go on|r" or "")
+        return
+    end
+    local d = DIRS[key]
+    if not d or paused or #turns >= 2 then return end
+    -- Against the last queued direction: no reversing into yourself, no repeats.
+    local last = turns[#turns] or dir
+    if (d[1] ~= 0 and last.x == 0) or (d[2] ~= 0 and last.y == 0) then
+        table.insert(turns, { x = d[1], y = d[2] })
     end
 end
 
@@ -219,16 +234,17 @@ function PhoneSnakeGame:Init(parent)
 
     -- Only the game's own keys, only while held: chat, movement and
     -- action bars keep working (and nothing changes in combat).
-    ns.OwnKeys(keyFrame, ns.Set({ "A", "D", "DOWN", "LEFT", "RIGHT", "S", "SPACE", "UP", "W" }), HandleKey)
+    ns.OwnKeys(keyFrame, ns.Set({ "A", "D", "DOWN", "LEFT", "RIGHT", "S", "SPACE", "UP", "W", "P" }), HandleKey)
 
     PhoneSnakeGame.keyFrame = keyFrame
 
     -- Game tick
     gameFrame:SetScript("OnUpdate", function(self, dt)
-        if not gameRunning then return end
-        tickTimer = tickTimer + dt
-        if tickTimer >= TICK_RATE then
-            tickTimer = tickTimer - TICK_RATE
+        if not gameRunning or paused then return end
+        tickTimer = tickTimer + math.min(dt or 0, 0.1)
+        local step = StepTime(#snake)
+        while gameRunning and tickTimer >= step do
+            tickTimer = tickTimer - step
             Tick()
         end
     end)
@@ -252,4 +268,14 @@ function PhoneSnakeGame:OnHide()
         ns.KeyEnable(PhoneSnakeGame.keyFrame, false)
         ns.KeyProp(PhoneSnakeGame.keyFrame, true)
     end
+    -- Leaving the app pauses a running game.
+    if gameRunning and not paused then
+        paused = true
+        if msgText then msgText:SetText("|cff88ff88Paused|r\n|cff888888P to go on|r") end
+    end
 end
+
+-- (for the tests)
+PhoneSnakeGame._test = { Key = function(k) HandleKey(k) end, Tick = function() Tick() end,
+    state = function() return { snake = snake, dir = dir, turns = turns, over = gameover, running = gameRunning } end,
+    setFood = function(x, y) food = { x = x, y = y } end, setSnake = function(t) snake = t end }
