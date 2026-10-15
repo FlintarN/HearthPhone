@@ -56,7 +56,14 @@ local enemySunk = 0
 local aiGrid = {}
 local aiShips = {}
 local aiShots = {}      -- [r][c]=true
-local aiQueue = {}
+
+-- PvP checks: the shot we're waiting on, our answers (sent again if a shot
+-- comes twice), and both boards sealed at Ready and shown at the end.
+local pendingShot = nil -- { r, c, tries }
+local myAnswers = {}    -- "r,c" -> the answer we sent
+local mySalt, theirSeal = nil, nil
+local theirAnswers = {} -- "r,c" -> "hit"/"miss" as they told us
+local revealed = false
 
 -- Placement
 local placeIdx = 1
@@ -164,23 +171,58 @@ end
 -- ============================================================
 local function AIReset()
     aiShots = MkEmpty()
-    aiQueue = {}
 end
 
+-- The computer's next shot at your fleet:
+--   * a ship it has hit but not sunk: two hits in a line -> keep going along
+--     the line; one hit -> a cell next to it;
+--   * otherwise hunt on a checkerboard (every ship covers one of its cells).
 local function AIPickTarget()
-    while #aiQueue > 0 do
-        local t = table.remove(aiQueue, 1)
-        if t[1] >= 1 and t[1] <= GS and t[2] >= 1 and t[2] <= GS and not aiShots[t[1]][t[2]] then
+    local function Free(r, c) return r >= 1 and r <= GS and c >= 1 and c <= GS and not aiShots[r][c] end
+    local function Hit(r, c) return r >= 1 and r <= GS and c >= 1 and c <= GS and aiShots[r][c] and myHits[r][c] == "hit" end
+    local open = {}
+    for _, sh in ipairs(myShips) do
+        if not sh.sunk then
+            for _, cl in ipairs(sh.cells) do
+                if aiShots[cl[1]][cl[2]] then open[#open + 1] = cl end
+            end
+        end
+    end
+    if #open > 0 then
+        -- Two hits side by side: walk the line both ways to its first free end.
+        for _, a in ipairs(open) do
+            for _, d in ipairs({ { 0, 1 }, { 1, 0 } }) do
+                if Hit(a[1] + d[1], a[2] + d[2]) then
+                    for _, sign in ipairs({ 1, -1 }) do
+                        local r, c = a[1], a[2]
+                        while Hit(r, c) do r, c = r + d[1] * sign, c + d[2] * sign end
+                        if Free(r, c) then return r, c end
+                    end
+                end
+            end
+        end
+        local around = {}
+        for _, a in ipairs(open) do
+            for _, d in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do
+                if Free(a[1] + d[1], a[2] + d[2]) then around[#around + 1] = { a[1] + d[1], a[2] + d[2] } end
+            end
+        end
+        if #around > 0 then
+            local t = around[math.random(#around)]
             return t[1], t[2]
         end
     end
-    local opts = {}
+    local even, any = {}, {}
     for r = 1, GS do for c = 1, GS do
-        if not aiShots[r][c] then opts[#opts + 1] = {r, c} end
+        if not aiShots[r][c] then
+            any[#any + 1] = { r, c }
+            if (r + c) % 2 == 0 then even[#even + 1] = { r, c } end
+        end
     end end
-    if #opts == 0 then return nil end
-    local p = opts[math.random(#opts)]
-    return p[1], p[2]
+    local list = #even > 0 and even or any
+    if #list == 0 then return nil end
+    local t = list[math.random(#list)]
+    return t[1], t[2]
 end
 
 AIDoFire = function()
@@ -190,11 +232,6 @@ AIDoFire = function()
     local res = ProcessShot(myGrid, myShips, r, c)
     if res == "HIT" or res == "SUNK" then
         myHits[r][c] = "hit"
-        if res == "HIT" then
-            for _, d in ipairs({{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) do
-                aiQueue[#aiQueue + 1] = {r + d[1], c + d[2]}
-            end
-        end
     else
         myHits[r][c] = "miss"
     end
@@ -208,6 +245,44 @@ AIDoFire = function()
     end
     myTurn = true
     statusText:SetText("|cff88ccffYour turn - Fire!|r")
+end
+
+-- ============================================================
+-- Sealed boards (PvP): Ready carries a fingerprint of your board with a
+-- secret salt; at the end each side shows its board and salt, and the other
+-- checks it against the fingerprint and every answer it was given.
+-- ============================================================
+local function BoardString(grid)
+    local t = {}
+    for r = 1, GS do for c = 1, GS do t[#t + 1] = tostring(grid[r][c]) end end
+    return table.concat(t)
+end
+
+local function Seal()
+    mySalt = ns.B36(math.random(2147483646)) .. ns.B36(math.random(2147483646)) .. ns.B36(math.floor(GetTime() * 1000))
+    return ns.Hash(mySalt .. ":" .. BoardString(myGrid))
+end
+
+local function Reveal()
+    if revealed or not mySalt then return end
+    revealed = true
+    PhoneGameChallenge:SendGameData("REVEAL," .. mySalt .. "," .. BoardString(myGrid))
+end
+
+-- Their board, shown at the end: true (it matches), false (it doesn't), or
+-- nil (an older HearthPhone that doesn't seal its board).
+local function CheckReveal(salt, board)
+    if not theirSeal or not salt or not board or #board ~= GS * GS then return nil end
+    if ns.Hash(salt .. ":" .. board) ~= theirSeal then return false end
+    local n = 0
+    for key, ans in pairs(theirAnswers) do
+        local r, c = key:match("^(%d+),(%d+)$")
+        r, c = tonumber(r), tonumber(c)
+        local ship = board:sub((r - 1) * GS + c, (r - 1) * GS + c) ~= "0"
+        if (ans == "hit") ~= ship then return false end
+        n = n + 1
+    end
+    return true
 end
 
 -- ============================================================
@@ -294,6 +369,8 @@ end
 
 StartPlacement = function()
     phase = "placing"
+    pendingShot, myAnswers, theirAnswers = nil, {}, {}
+    mySalt, theirSeal, revealed = nil, nil, false
     placeIdx = 1
     placeHoriz = true
     myGrid = MkGrid()
@@ -412,7 +489,21 @@ OnCellClick = function(r, c)
         if pvpMode then
             myTurn = false
             statusText:SetText("|cffaaaaaaFiring...|r")
+            -- (lost on the way? fired again after 5 s, up to 3 times)
+            pendingShot = { r = r, c = c, tries = 1 }
+            local shot = pendingShot
+            local function Resend()
+                if pendingShot ~= shot or phase ~= "battle" then return end
+                if shot.tries >= 3 then
+                    statusText:SetText("|cffff6644No answer from " .. ShortName(opponentName or "?") .. "|r")
+                    return
+                end
+                shot.tries = shot.tries + 1
+                PhoneGameChallenge:SendGameData("FIRE," .. r .. "," .. c)
+                C_Timer.After(5, Resend)
+            end
             PhoneGameChallenge:SendGameData("FIRE," .. r .. "," .. c)
+            C_Timer.After(5, Resend)
         else
             -- AI mode
             myTurn = false
@@ -457,6 +548,8 @@ HandleData = function(sender, data)
     local cmd = parts[1]
 
     if cmd == "READY" then
+        if phase ~= "placing" then return end
+        theirSeal = parts[2] ~= "" and parts[2] or nil
         opponentReady = true
         if imReady then
             StartBattle()
@@ -466,18 +559,30 @@ HandleData = function(sender, data)
 
     elseif cmd == "FIRE" then
         local r, c = tonumber(parts[2]), tonumber(parts[3])
-        if not r or not c then return end
+        if not r or not c or r ~= math.floor(r) or c ~= math.floor(c) or r < 1 or r > GS or c < 1 or c > GS then return end
+        -- The same shot again (our answer got lost): the same answer again.
+        local key = r .. "," .. c
+        if myAnswers[key] then
+            PhoneGameChallenge:SendGameData(myAnswers[key])
+            return
+        end
+        -- Only during the battle, on their turn.
+        if phase ~= "battle" or myTurn then return end
         local res, sn = ProcessShot(myGrid, myShips, r, c)
+        local answer
         if res == "HIT" then
             myHits[r][c] = "hit"
-            PhoneGameChallenge:SendGameData("HIT," .. r .. "," .. c)
+            answer = "HIT," .. r .. "," .. c
         elseif res == "SUNK" then
             myHits[r][c] = "hit"
-            PhoneGameChallenge:SendGameData("SUNK," .. r .. "," .. c .. "," .. sn)
+            answer = "SUNK," .. r .. "," .. c .. "," .. sn
         else
             myHits[r][c] = "miss"
-            PhoneGameChallenge:SendGameData("MISS," .. r .. "," .. c)
+            answer = "MISS," .. r .. "," .. c
         end
+        myAnswers[key] = answer
+        PhoneGameChallenge:SendGameData(answer)
+        if AllSunk(myShips) then Reveal() end
         RefreshGrid()
         RefreshStatus()
         if AllSunk(myShips) then
@@ -491,6 +596,10 @@ HandleData = function(sender, data)
 
     elseif cmd == "HIT" then
         local r, c = tonumber(parts[2]), tonumber(parts[3])
+        -- Only the answer to the shot we fired.
+        if not pendingShot or pendingShot.r ~= r or pendingShot.c ~= c then return end
+        pendingShot = nil
+        theirAnswers[r .. "," .. c] = "hit"
         if r and c then enemyView[r][c] = "hit" end
         RefreshGrid()
         statusText:SetText("|cff44ff44Hit!|r")
@@ -502,6 +611,10 @@ HandleData = function(sender, data)
 
     elseif cmd == "MISS" then
         local r, c = tonumber(parts[2]), tonumber(parts[3])
+        -- Only the answer to the shot we fired.
+        if not pendingShot or pendingShot.r ~= r or pendingShot.c ~= c then return end
+        pendingShot = nil
+        theirAnswers[r .. "," .. c] = "miss"
         if r and c then enemyView[r][c] = "miss" end
         RefreshGrid()
         statusText:SetText("|cffaaaaaaMiss|r")
@@ -513,6 +626,10 @@ HandleData = function(sender, data)
 
     elseif cmd == "SUNK" then
         local r, c = tonumber(parts[2]), tonumber(parts[3])
+        -- Only the answer to the shot we fired.
+        if not pendingShot or pendingShot.r ~= r or pendingShot.c ~= c then return end
+        pendingShot = nil
+        theirAnswers[r .. "," .. c] = "hit"
         local sn = parts[4]
         if r and c then enemyView[r][c] = "hit" end
         enemySunk = enemySunk + 1
@@ -522,6 +639,7 @@ HandleData = function(sender, data)
             phase = "gameover"
             statusText:SetText("|cff44ff44You win!|r")
             if newBtn then newBtn:Show() end
+            Reveal()
         else
             statusText:SetText("|cffffff00Sunk " .. (sn or "ship") .. "!|r")
             C_Timer.After(1.5, function()
@@ -531,10 +649,21 @@ HandleData = function(sender, data)
             end)
         end
 
+    elseif cmd == "REVEAL" then
+        local ok = CheckReveal(parts[2], parts[3])
+        if ok == true then
+            statusText:SetText((statusText:GetText() or "") .. "\n|cff44ff44Their board checks out|r")
+        elseif ok == false then
+            statusText:SetText((statusText:GetText() or "") .. "\n|cffff4444Their answers didn't match their board!|r")
+        end
+        Reveal() -- (and ours, if we haven't yet)
+
     elseif cmd == "RESET" then
+        if phase ~= "gameover" then return end
         opponentReady = false
         imReady = false
         enemySunk = 0
+        iGoFirst = not iGoFirst -- (the other one fires first this time)
         StartPlacement()
     end
 end
@@ -868,7 +997,7 @@ function PhoneBattleshipGame:Init(parent)
         imReady = true
         readyBtn:Hide()
         if pvpMode then
-            PhoneGameChallenge:SendGameData("READY")
+            PhoneGameChallenge:SendGameData("READY," .. Seal())  -- (our board, sealed)
             if opponentReady then
                 StartBattle()
             else
@@ -958,6 +1087,7 @@ function PhoneBattleshipGame:Init(parent)
             PhoneGameChallenge:SendGameData("RESET")
         end
         enemySunk = 0
+        iGoFirst = not iGoFirst -- (the other one fires first this time)
         if not pvpMode then
             -- AI: re-randomize AI ships
             aiGrid = MkGrid()
@@ -1099,3 +1229,16 @@ SlashCmdList["BSFAKE"] = function(input)
     end
     print("|cff4488cc[Battleship]|r Fake incoming challenge from " .. fakeName .. "! Accept or Decline.")
 end
+
+-- (for the tests)
+PhoneBattleshipGame._test = { Data = function(sender, data) HandleData(sender, data) end,
+    Pick = function() return AIPickTarget() end, AutoPlace = AutoPlace, MkGrid = MkGrid, MkEmpty = MkEmpty,
+    Hash = function(salt, board) return ns.Hash(salt .. ":" .. board) end, CheckReveal = function(a, b) return CheckReveal(a, b) end,
+    set = function(t) for k, v in pairs(t) do
+        if k == "phase" then phase = v elseif k == "myTurn" then myTurn = v elseif k == "myGrid" then myGrid = v
+        elseif k == "myShips" then myShips = v elseif k == "myHits" then myHits = v elseif k == "aiShots" then aiShots = v
+        elseif k == "theirSeal" then theirSeal = v elseif k == "theirAnswers" then theirAnswers = v
+        elseif k == "pendingShot" then pendingShot = v elseif k == "enemyView" then enemyView = v end
+    end end,
+    get = function() return { phase = phase, myTurn = myTurn, myHits = myHits, myAnswers = myAnswers, enemyView = enemyView,
+        pendingShot = pendingShot } end }

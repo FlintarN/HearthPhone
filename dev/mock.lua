@@ -482,3 +482,20 @@ do
     end
     string.format, format = lenient, lenient
 end
+
+-- strsplit(delimiters, text[, pieces]): WoW splits on any of the delimiter characters.
+strsplit = strsplit or function(delims, text, pieces)
+    local out, start = {}, 1
+    text = tostring(text or "")
+    while true do
+        if pieces and #out == pieces - 1 then out[#out + 1] = text:sub(start) break end
+        local i = nil
+        for k = start, #text do
+            if delims:find(text:sub(k, k), 1, true) then i = k break end
+        end
+        if not i then out[#out + 1] = text:sub(start) break end
+        out[#out + 1] = text:sub(start, i - 1)
+        start = i + 1
+    end
+    return table.unpack(out)
+end

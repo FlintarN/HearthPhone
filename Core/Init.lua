@@ -300,6 +300,19 @@ function ns.B36(n)
     return out
 end
 
+-- A fingerprint of a string: two 32-bit hashes in base 36. Not
+-- cryptographic; with a secret salt it keeps a game board sealed against
+-- casual cheating (Battleship).
+function ns.Hash(s)
+    local h1, h2 = 5381, 52711
+    for i = 1, #s do
+        local b = s:byte(i)
+        h1 = (h1 * 33 + b) % 4294967296
+        h2 = (h2 * 31 + b) % 4294967296
+    end
+    return ns.B36(h1) .. ns.B36(h2)
+end
+
 ---------------------------------------------------------------------------
 -- Saved data for the Social network: HearthPhoneDB.socialNet, shared by all
 -- your characters, and ns.my = socialNet.chars[id] for this character.

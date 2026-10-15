@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -588,6 +588,63 @@ await A.run(`
   check(T.state().over and T.state().tally.me == 1, "a win counts in the score line")
 `);
 
+section('Battleship: checked shots, sealed boards, the computer');
+await A.run(`
+  local B = PhoneBattleshipGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneBattleshipGame:Init(page)
+  local sent = {}
+  local origSend = PhoneGameChallenge.SendGameData
+  PhoneGameChallenge.SendGameData = function(_, d) table.insert(sent, d) end
+  -- My fleet; it's their turn
+  local grid, ships = B.MkGrid(), {}
+  B.AutoPlace(grid, ships)
+  B.set({ phase = "battle", myTurn = false, myGrid = grid, myShips = ships, myHits = B.MkEmpty() })
+  B.Data("Bram", "FIRE,9,1")
+  B.Data("Bram", "FIRE,0,3")
+  check(#sent == 0, "shots off the board are ignored (no error)")
+  -- A ship cell
+  local sr, sc
+  for r = 1, 8 do for c = 1, 8 do if not sr and grid[r][c] ~= 0 then sr, sc = r, c end end end
+  B.Data("Bram", "FIRE," .. sr .. "," .. sc)
+  check(#sent == 1 and sent[1]:match("^HIT") or sent[1]:match("^SUNK"), "a shot on their turn is answered: " .. tostring(sent[1]))
+  local hitsBefore = ships[grid[sr][sc]].hits
+  B.Data("Bram", "FIRE," .. sr .. "," .. sc)
+  check(#sent == 2 and sent[2] == sent[1] and ships[grid[sr][sc]].hits == hitsBefore, "the same shot again gets the same answer, not a second hit")
+  B.set({ myTurn = true })
+  B.Data("Bram", "FIRE,1,1")
+  check(#sent == 2, "a shot on my turn is ignored")
+  -- Answers only for the shot I fired
+  B.set({ pendingShot = { r = 4, c = 4, tries = 1 }, enemyView = B.MkEmpty(), theirAnswers = {} })
+  B.Data("Bram", "HIT,2,2")
+  check(B.get().enemyView[2][2] == nil, "an answer for a shot I didn't fire is ignored")
+  B.Data("Bram", "MISS,4,4")
+  check(B.get().enemyView[4][4] == "miss" and B.get().pendingShot == nil, "the answer to my shot counts")
+  -- Sealed boards: honest, changed board, lying answers
+  local board = string.rep("0", 62) .. "11"
+  B.set({ theirSeal = B.Hash("salt1", board), theirAnswers = { ["8,8"] = "hit", ["1,1"] = "miss" } })
+  check(B.CheckReveal("salt1", board) == true, "an honest board checks out")
+  check(B.CheckReveal("salt1", string.rep("0", 64)) == false, "a different board than the sealed one doesn't")
+  B.set({ theirAnswers = { ["8,8"] = "miss" } })
+  check(B.CheckReveal("salt1", board) == false, "a 'miss' on a ship cell is caught")
+  -- The computer: two hits in a line -> keeps going along the line
+  local g2, s2 = B.MkGrid(), {}
+  for c = 2, 5 do g2[3][c] = 1 end
+  s2[1] = { name = "Battleship", size = 4, cells = { {3,2}, {3,3}, {3,4}, {3,5} }, hits = 2, sunk = false }
+  local shots, hits = B.MkEmpty(), B.MkEmpty()
+  shots[3][3], shots[3][4], hits[3][3], hits[3][4] = true, true, "hit", "hit"
+  B.set({ myGrid = g2, myShips = s2, aiShots = shots, myHits = hits })
+  local r, c = B.Pick()
+  check(r == 3 and (c == 2 or c == 5), "after two hits in a row it follows the line: " .. r .. "," .. c)
+  -- Hunting: checkerboard cells
+  local even = true
+  B.set({ myShips = {}, aiShots = B.MkEmpty(), myHits = B.MkEmpty() })
+  for i = 1, 20 do local rr, cc = B.Pick() if (rr + cc) % 2 ~= 0 then even = false end end
+  check(even, "hunting, it fires on a checkerboard")
+  PhoneGameChallenge.SendGameData = origSend
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -706,7 +763,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 
