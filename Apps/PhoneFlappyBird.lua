@@ -10,8 +10,12 @@ local pipeFrames = {}
 
 local SPRITE_PATH = "Interface\\AddOns\\HearthPhone\\Textures\\"
 local BIRD_SIZE = 14
-local GRAVITY = 400
-local FLAP_VEL = 150
+-- Physics as in Fun 'n' Games' Flappy: a snappy flap, a capped fall.
+local GRAVITY = 750
+local FLAP_VEL = 235
+local MAX_FALL = 420
+local HITBOX_SLACK = 3   -- the bird's corners don't count (fairer hits)
+local DEAD_WAIT = 0.5    -- a flap right after a crash doesn't restart
 local PIPE_SPEED = 55
 local PIPE_WIDTH = 18
 
@@ -20,18 +24,16 @@ local score, bestScore
 local gameActive, gameOver
 local frameW, frameH
 local lastTime = 0
+local diedAt = 0
 
--- Difficulty scales with score
+-- A fixed gap and spacing, as in the real game (the old shrinking gap
+-- became near impossible).
 local function GetPipeGap()
-    local gap = 90 - (score or 0) * 3
-    if gap < 40 then gap = 40 end
-    return gap
+    return math.floor((frameH or 220) * 0.33)
 end
 
 local function GetPipeSpacing()
-    local sp = 120 - (score or 0) * 3
-    if sp < 60 then sp = 60 end
-    return sp
+    return 130
 end
 
 local function ResetGame()
@@ -75,7 +77,7 @@ end
 
 local function Flap()
     if gameOver then
-        ResetGame()
+        if GetTime() - diedAt >= DEAD_WAIT then ResetGame() end
         return
     end
     if not gameActive then
@@ -124,7 +126,7 @@ local function OnUpdate()
     if dt <= 0 then return end
 
     -- Bird physics: birdY is from bottom, positive = up
-    birdVel = birdVel - GRAVITY * dt
+    birdVel = math.max(-MAX_FALL, birdVel - GRAVITY * dt)
     birdY = birdY + birdVel * dt
 
     -- Hit ceiling
@@ -137,6 +139,7 @@ local function OnUpdate()
     if birdY < BIRD_SIZE / 2 then
         birdY = BIRD_SIZE / 2
         gameOver = true
+        diedAt = GetTime()
         msgFs:SetText("|cffff4444Game Over!|r")
         if score > bestScore then
             bestScore = score
@@ -159,16 +162,18 @@ local function OnUpdate()
         end
 
         -- Collision
-        local bLeft = birdX - BIRD_SIZE / 2
-        local bRight = birdX + BIRD_SIZE / 2
-        local bBot = birdY - BIRD_SIZE / 2
-        local bTop = birdY + BIRD_SIZE / 2
+        local half = BIRD_SIZE / 2 - HITBOX_SLACK
+        local bLeft = birdX - half
+        local bRight = birdX + half
+        local bBot = birdY - half
+        local bTop = birdY + half
 
         if bRight > pipe.x and bLeft < pipe.x + PIPE_WIDTH then
             local gapBot = pipe.gapCenter - pipe.gap / 2
             local gapTop = pipe.gapCenter + pipe.gap / 2
             if bBot < gapBot or bTop > gapTop then
                 gameOver = true
+                diedAt = GetTime()
                 msgFs:SetText("|cffff4444Score: " .. score .. "|r")
                 if score > bestScore then
                     bestScore = score
