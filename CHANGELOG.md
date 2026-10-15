@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-10-15)
 
 ### New
 - **WoW Forever support.** HearthPhone loads on WoW Forever too. Names work the Forever way (two words, no realms) everywhere: Messages, Phone calls, game challenges, Agar.io, friends and "who has HearthPhone". Apps the game can't support hide themselves: Toys and Camera (toy box), DPS Meter (the game's own damage meter).
