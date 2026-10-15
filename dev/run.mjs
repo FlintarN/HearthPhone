@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -449,6 +449,40 @@ await A.run(`
   check(next(g.board[19]) == nil, "the cleared rows are gone")
 `);
 
+section('Candy Crush: bombs, levels, reset');
+await A.run(`
+  local C = PhoneCandyCrushGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneCandyCrushGame:Init(page)
+  C.StartLevel(1)
+  local grid = C.grid()
+  -- Two bombs next to each other: setting off one sets off the other
+  for c = 1, 7 do for r = 1, 8 do grid[c][r] = ((c + r) % 6) + 1 end end
+  grid[3][3], grid[4][3] = C.BOMB, C.BOMB
+  local cleared, gone = C.Explode({ { c = 3, r = 3 } })
+  check(#gone == 2 and grid[4][3] == 0 and grid[5][4] == 0, "a bomb in a blast goes off too (chain)")
+  -- Level complete happens once, however many times it's checked
+  C.StartLevel(1)
+  C.setScore(999999)
+  C.CheckLevelComplete()
+  C.CheckLevelComplete()
+  check(C.state().processing, "the board takes no moves after Level Complete")
+  Advance(2)
+  check(C.state().level == 2, "and goes up one level, not two: " .. C.state().level)
+  -- Reset cancels a running cascade
+  C.StartLevel(1)
+  grid = C.grid()
+  for c = 1, 7 do for r = 1, 8 do grid[c][r] = ((c * 2 + r) % 6) + 1 end end
+  grid[1][1], grid[2][1], grid[3][2] = 1, 1, 1  -- swapping (3,1)/(3,2) makes a row of three
+  grid[3][1] = 2
+  C.TrySwap(3, 1, 3, 2)
+  check(C.state().processing, "a matching swap starts the cascade")
+  C.StartLevel(1)
+  Advance(3)
+  check(C.state().score == 0 and not C.state().processing, "Reset stops the old cascade: no points land on the new board")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -567,7 +601,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

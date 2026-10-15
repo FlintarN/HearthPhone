@@ -121,7 +121,21 @@ local function HasMatchAt(c, r)
     return false
 end
 
+-- Every delayed step (C_Timer) belongs to one board: a new board (Reset,
+-- next level) makes the old board's steps do nothing.
+local gen = 0
+local levelDone = false
+local lastSwap = nil  -- { c1, r1, c2, r2 }: where a bomb from this swap goes
+
+local function After(t, fn)
+    local my = gen
+    C_Timer.After(t, function() if my == gen then fn() end end)
+end
+
 local function InitGrid()
+    gen = gen + 1
+    levelDone = false
+    lastSwap = nil
     local lvl = GetLevel(currentLevel)
     -- Build block set
     local blockSet = {}
@@ -213,6 +227,37 @@ local function FindMatches()
     return nil, nil
 end
 
+-- Blow up the bombs in `queue` (3x3 each). A bomb caught in a blast goes
+-- off as well. Returns cells cleared and the bombs that went off.
+local function Explode(queue)
+    local count, detonated, done = 0, {}, {}
+    while #queue > 0 do
+        local pos = table.remove(queue, 1)
+        local key = pos.c .. "," .. pos.r
+        if not done[key] then
+            done[key] = true
+            table.insert(detonated, pos)
+            grid[pos.c][pos.r] = 0
+            count = count + 1
+            for dc = -1, 1 do
+                for dr = -1, 1 do
+                    local nc, nr = pos.c + dc, pos.r + dr
+                    if (dc ~= 0 or dr ~= 0) and nc >= 1 and nc <= COLS and nr >= 1 and nr <= ROWS then
+                        local v = grid[nc][nr]
+                        if v == BOMB then
+                            table.insert(queue, { c = nc, r = nr })
+                        elseif v > 0 then
+                            grid[nc][nr] = 0
+                            count = count + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return count, detonated
+end
+
 local function RemoveMatches(matched)
     local count = 0
     -- First pass: clear matched cells
@@ -245,27 +290,10 @@ local function RemoveMatches(matched)
         end
     end
     -- Detonate found bombs (3x3 clear)
-    local detonated = {}
-    for _, pos in pairs(bombsToDetonate) do
-        table.insert(detonated, pos)
-        grid[pos.c][pos.r] = 0
-        count = count + 1
-        for dc = -1, 1 do
-            for dr = -1, 1 do
-                if dc ~= 0 or dr ~= 0 then
-                    local nc, nr = pos.c + dc, pos.r + dr
-                    if nc >= 1 and nc <= COLS and nr >= 1 and nr <= ROWS then
-                        local v = grid[nc][nr]
-                        if v > 0 then
-                            grid[nc][nr] = 0
-                            count = count + 1
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return count, detonated
+    local queue = {}
+    for _, pos in pairs(bombsToDetonate) do table.insert(queue, pos) end
+    local cleared, detonated = Explode(queue)
+    return count + cleared, detonated
 end
 
 -- Gravity with block support: pieces fall within segments between blocks
@@ -342,26 +370,32 @@ ProcessChain = function()
     local matched, groups = FindMatches()
     if not matched then
         isProcessing = false
+        lastSwap = nil
         CheckLevelComplete()
-        if not HasValidMoves() then
-            -- Reshuffle (keep blocks)
-            local lvl = GetLevel(currentLevel)
-            local blockSet = {}
-            for _, b in ipairs(lvl.blocks) do
-                blockSet[b[1] .. "," .. b[2]] = true
-            end
+        if not levelDone and not HasValidMoves() then
+            -- Stuck: shuffle what's there (blocks stay) until there's a move
+            -- and nothing matches yet.
+            local spots, kinds = {}, {}
             for c = 1, COLS do
                 for r = 1, ROWS do
                     if grid[c][r] ~= BLOCK then
-                        repeat
-                            grid[c][r] = math.random(1, NUM_COLORS)
-                        until not HasMatchAt(c, r)
+                        table.insert(spots, { c, r })
+                        table.insert(kinds, grid[c][r])
                     end
                 end
             end
+            for try = 1, 100 do
+                for i = #kinds, 2, -1 do
+                    local j = math.random(i)
+                    kinds[i], kinds[j] = kinds[j], kinds[i]
+                end
+                for i, sp in ipairs(spots) do grid[sp[1]][sp[2]] = kinds[i] end
+                if HasValidMoves() and not FindMatches() then break end
+                if try == 100 then InitGrid() end -- (a board this stuck: a fresh one)
+            end
             UpdateDisplay()
             msgFs:SetText("|cff888888Reshuffled!|r")
-            C_Timer.After(1.5, function() msgFs:SetText("") end)
+            After(1.5, function() msgFs:SetText("") end)
         end
         return
     end
@@ -372,11 +406,18 @@ ProcessChain = function()
     if lvl.bombs and groups then
         for _, group in ipairs(groups) do
             if #group >= 4 then
-                local mid = group[math.ceil(#group / 2)]
-                table.insert(bombPositions, mid)
+                local at = group[math.ceil(#group / 2)]
+                for _, g in ipairs(group) do
+                    if lastSwap and ((g.c == lastSwap[1] and g.r == lastSwap[2]) or (g.c == lastSwap[3] and g.r == lastSwap[4])) then
+                        at = g
+                    end
+                end
+                table.insert(bombPositions, at)
             end
         end
     end
+
+    lastSwap = nil -- (only the swap's own match places a bomb there)
 
     -- Flash matched cells
     for c = 1, COLS do
@@ -387,7 +428,7 @@ ProcessChain = function()
         end
     end
 
-    C_Timer.After(0.15, function()
+    After(0.15, function()
         -- Don't remove cells that will become bombs
         for _, bp in ipairs(bombPositions) do
             matched[bp.c][bp.r] = false
@@ -430,7 +471,7 @@ ProcessChain = function()
             end
 
             -- Second flash: expand to bright white-yellow
-            C_Timer.After(0.08, function()
+            After(0.08, function()
                 for _, pos in ipairs(detonated) do
                     for dc = -1, 1 do
                         for dr = -1, 1 do
@@ -447,12 +488,12 @@ ProcessChain = function()
                 end
 
                 -- Fade out and continue
-                C_Timer.After(0.1, function()
+                After(0.1, function()
                     UpdateDisplay()
-                    C_Timer.After(0.1, function()
+                    After(0.1, function()
                         ApplyGravity()
                         UpdateDisplay()
-                        C_Timer.After(0.12, function()
+                        After(0.12, function()
                             ProcessChain()
                         end)
                     end)
@@ -460,10 +501,10 @@ ProcessChain = function()
             end)
         else
             UpdateDisplay()
-            C_Timer.After(0.1, function()
+            After(0.1, function()
                 ApplyGravity()
                 UpdateDisplay()
-                C_Timer.After(0.12, function()
+                After(0.12, function()
                     ProcessChain()
                 end)
             end)
@@ -473,9 +514,11 @@ end
 
 CheckLevelComplete = function()
     local lvl = GetLevel(currentLevel)
-    if score >= lvl.target then
+    if score >= lvl.target and not levelDone then
+        levelDone = true
+        isProcessing = true -- (no more moves on this board)
         msgFs:SetText("|cff44ff44Level Complete!|r")
-        C_Timer.After(1.5, function()
+        After(1.5, function()
             currentLevel = currentLevel + 1
             score = 0
             selected = nil
@@ -503,10 +546,30 @@ local function TrySwap(c1, r1, c2, r2)
     -- Normal swap
     grid[c1][r1], grid[c2][r2] = grid[c2][r2], grid[c1][r1]
 
+    -- A bomb swapped anywhere goes off where it lands.
+    if v1 == BOMB or v2 == BOMB then
+        isProcessing = true
+        selected = nil
+        local queue = {}
+        if v1 == BOMB then table.insert(queue, { c = c2, r = r2 }) end
+        if v2 == BOMB then table.insert(queue, { c = c1, r = r1 }) end
+        local count, detonated = Explode(queue)
+        score = score + count * 10 + #detonated * 50
+        scoreFs:SetText("|cffffffff" .. score .. "|r")
+        UpdateDisplay()
+        After(0.15, function()
+            ApplyGravity()
+            UpdateDisplay()
+            After(0.12, ProcessChain)
+        end)
+        return
+    end
+
     local matched = FindMatches()
     if matched then
         isProcessing = true
         selected = nil
+        lastSwap = { c1, r1, c2, r2 }
         UpdateDisplay()
         ProcessChain()
     else
@@ -524,6 +587,9 @@ local function OnCellClick(c, r)
     if selected then
         if selected.c == c and selected.r == r then
             selected = nil
+            UpdateDisplay()
+        elseif math.abs(selected.c - c) + math.abs(selected.r - r) ~= 1 then
+            selected = { c = c, r = r }
             UpdateDisplay()
         else
             TrySwap(selected.c, selected.r, c, r)
@@ -772,3 +838,11 @@ end
 
 function PhoneCandyCrushGame:OnHide()
 end
+
+-- (for the tests)
+PhoneCandyCrushGame._test = {
+    grid = function() return grid end, Explode = function(q) return Explode(q) end, StartLevel = function(i) StartLevel(i) end,
+    TrySwap = function(...) TrySwap(...) end, CheckLevelComplete = function() CheckLevelComplete() end,
+    state = function() return { level = currentLevel, processing = isProcessing, done = levelDone, score = score } end,
+    setScore = function(v) score = v end, BOMB = BOMB, BLOCK = BLOCK,
+}
