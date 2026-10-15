@@ -28,7 +28,6 @@ local CARD_H = HEAD_ROW + PIC_H + 20 + 12 + 24 + 12 + 10
 local GRID_COLS, GRID_GAP = 3, 2
 local GRID_W = math.floor((W - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS)
 local GRID_H = math.floor(GRID_W * 5 / 4)
-local MAKE_W, MAKE_H = 112, 140
 
 -- Wowstagram's look (its UI\Widgets.lua palette and art)
 local ART = "Interface\\AddOns\\Wowstagram\\Art\\"
@@ -758,65 +757,184 @@ OpenPerson = function(id)
 end
 
 ---------------------------------------------------------------------------
--- Create: you in your current outfit; pose, framing, background, filter,
--- a caption, guild only. The full Studio is one tap away.
+-- Create, laid out like Wowstagram's Studio: the picture, and beside it the
+-- tool column (icon + name): Outfit, Pose, Framing, Backdrop, Filter, and
+-- Studio (the full window). The chosen tool's choices run along the bottom
+-- of the picture. Drag the picture to turn it, the wheel zooms. Under it:
+-- the caption, Guild only and Share. It all fits the page (232 high):
+-- picture 190 + caption 16 + a row 15.
 ---------------------------------------------------------------------------
-local make = { look = nil, choice = {}, guild = false }
-local CHOICES = { { "poses", "pose", "Pose" }, { "framings", "frame", "Frame" }, { "backgrounds", "bg", "Backdrop" },
-    { "filters", "filter", "Filter" } }
+local make = { look = nil, choice = {}, guild = false, tool = "pose", stash = {} }
+local MAKE_PIC_W, MAKE_PIC_H = 150, 190
+local COL_W = W - MAKE_PIC_W - 2
+local TOOLS = {
+    { key = "outfit", label = "Outfit", icon = "ToolOutfit" },
+    { key = "pose", list = "poses", field = "pose", label = "Pose", icon = "ToolPose" },
+    { key = "frame", list = "framings", field = "frame", label = "Framing", icon = "ToolLens" },
+    { key = "bg", list = "backgrounds", field = "bg", label = "Backdrop", icon = "ToolImage" },
+    { key = "filter", list = "filters", field = "filter", label = "Filter", icon = "ToolFilter" },
+}
 
 local function MakeRedraw()
     if make.look then make.pic:SetLook(make.look, API.Me()) end
 end
 
+local function ToolOf(key)
+    for _, t in ipairs(TOOLS) do if t.key == key then return t end end
+end
+
+local function AllOff() return make.look ~= nil and next(make.look.slots or {}) == nil end
+
+-- The strip along the bottom: the chosen tool and its value (Outfit: its
+-- two buttons instead).
+local function ShowValue()
+    local t = ToolOf(make.tool)
+    local outfit = t.key == "outfit"
+    make.chooser:SetShown(not outfit)
+    make.outfitBar:SetShown(outfit)
+    if outfit then
+        make.naked:SetLabel(AllOff() and next(make.stash) and "Put all on" or "Take all off")
+    else
+        local list = make.options[t.list] or {}
+        local at = make.choice[t.field]
+        make.valueFs:SetText(Hex(C.dim) .. t.label .. "|r  " .. (make.look and list[at] and list[at].label or "..."))
+    end
+    for key, b in pairs(make.toolBtns) do b:SetChosen(key == make.tool) end
+end
+
+local function Step(d)
+    local t = ToolOf(make.tool)
+    if not t.list then return end
+    local list = make.options[t.list] or {}
+    if #list == 0 or not make.look then return end
+    make.choice[t.field] = ((make.choice[t.field] or 1) - 1 + d) % #list + 1
+    make.look[t.field] = list[make.choice[t.field]].key
+    ShowValue()
+    MakeRedraw()
+end
+
+-- A tool in the column: icon over its name, a grey rounded box when chosen
+-- (as Studio's).
+local function ToolButton(parentFrame, icon, label, onClick)
+    local b = CreateFrame("Button", nil, parentFrame)
+    b:SetSize(COL_W, 30)
+    b.box = Rounded(b, C.raised, 5)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(13, 13)
+    b.icon:SetPoint("TOP", 0, -3)
+    b.icon:SetTexture(ART .. icon)
+    b.fs = Text(b, 6, C.dim)
+    b.fs:SetPoint("TOP", b.icon, "BOTTOM", 0, -2)
+    b.fs:SetJustifyH("CENTER")
+    b.fs:SetText(label)
+    function b:SetChosen(on)
+        self.box:SetColor(C.raised, on and 1 or 0)
+        local c = on and C.text or C.dim
+        self.fs:SetTextColor(c[1], c[2], c[3], 1)
+    end
+    b:SetChosen(false)
+    b:SetScript("OnEnter", function(self) self.icon:SetAlpha(0.7) end)
+    b:SetScript("OnLeave", function(self) self.icon:SetAlpha(1) end)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
 local function BuildCreate(f)
     make.options = API.Options()
-    make.pic = API.NewPicture(f, MAKE_W, MAKE_H, {
+    make.pic = API.NewPicture(f, MAKE_PIC_W, MAKE_PIC_H, {
         interactive = true,
         onChange = function(look) make.look = look end, -- (turned or zoomed by hand)
     })
-    make.pic:SetPoint("TOP", 0, -2)
+    make.pic:SetPoint("TOPLEFT", 2, -1)
+    -- Our controls on the picture go on its top layer (above the 3D model).
+    local over = make.pic.over or make.pic
+    local layer = CreateFrame("Frame", nil, over)
+    layer:SetAllPoints(make.pic)
+    layer:SetFrameLevel(over:GetFrameLevel() + 3)
 
-    -- Option rows: label, value, chevrons (Wowstagram's Create tabs, small)
-    make.rows = {}
-    local y = -(MAKE_H + 6)
-    for i, c in ipairs(CHOICES) do
-        local listKey, field, label = c[1], c[2], c[3]
-        local row = CreateFrame("Frame", nil, f)
-        row:SetSize(W - 8, 15)
-        row:SetPoint("TOPLEFT", 4, y)
-        Rounded(row, C.surface, 4)
-        row.label = Text(row, 8, C.dim)
-        row.label:SetPoint("LEFT", 6, 0)
-        row.label:SetText(label)
-        row.value = Text(row, 8, C.text, "")
-        row.value:SetPoint("CENTER", 14, 0)
-        row.value:SetJustifyH("CENTER")
-        local function Step(d)
-            local list = make.options[listKey] or {}
-            if #list == 0 or not make.look then return end
-            make.choice[field] = ((make.choice[field] or 1) - 1 + d) % #list + 1
-            make.look[field] = list[make.choice[field]].key
-            row.value:SetText(list[make.choice[field]].label)
-            MakeRedraw()
-        end
-        row.prev = Glyph(row, "ChevronLeft", 9, function() Step(-1) end, C.dim)
-        row.prev:SetPoint("LEFT", 52, 0)
-        row.nextb = Glyph(row, "ChevronRight", 9, function() Step(1) end, C.dim)
-        row.nextb:SetPoint("RIGHT", -2, 0)
-        row.field, row.listKey = field, listKey
-        make.rows[i] = row
-        y = y - 17
+    -- The tool column, beside the picture (as Studio's)
+    make.toolBtns = {}
+    local y = -1
+    for _, t in ipairs(TOOLS) do
+        local key = t.key
+        local b = ToolButton(f, t.icon, t.label, function()
+            make.tool = key
+            ShowValue()
+        end)
+        b:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 2, y)
+        make.toolBtns[key] = b
+        y = y - 30
     end
+    local sep = Line(f)
+    sep:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 6, y - 1)
+    sep:SetWidth(COL_W - 8)
+    local studio = ToolButton(f, "ToolSparkle", "Studio", function() API.Open("studio") end)
+    studio:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 2, y - 4)
 
+    -- Outfit's two buttons along the bottom of the picture
+    make.outfitBar = CreateFrame("Frame", nil, layer)
+    make.outfitBar:SetPoint("BOTTOMLEFT")
+    make.outfitBar:SetPoint("BOTTOMRIGHT")
+    make.outfitBar:SetHeight(22)
+    local oshade = make.outfitBar:CreateTexture(nil, "BACKGROUND")
+    oshade:SetAllPoints()
+    oshade:SetColorTexture(0, 0, 0, 0.6)
+    make.naked = Flat(make.outfitBar, "Take all off", 64, 15, "secondary", function()
+        if not make.look then return end
+        -- One switch: the pieces wait aside, Put all on brings them back.
+        if AllOff() and next(make.stash) then
+            for slot, sl in pairs(make.stash) do make.look.slots[slot] = sl end
+            make.stash = {}
+        else
+            make.stash = {}
+            for slot, sl in pairs(make.look.slots or {}) do make.stash[slot] = sl end
+            make.look.slots = {}
+        end
+        ShowValue()
+        MakeRedraw()
+    end)
+    make.naked:SetPoint("LEFT", 4, 0)
+    local mine = Flat(make.outfitBar, "Wear mine", 56, 15, "link", function()
+        API.CurrentOutfitLook(function(lookString)
+            if not make.look then return end
+            make.look.slots = API.Decode(lookString).slots
+            make.stash = {}
+            ShowValue()
+            MakeRedraw()
+        end)
+    end)
+    mine:SetPoint("RIGHT", -4, 0)
+
+    -- The other tools' value along the bottom: < Pose  Stand >
+    local strip = CreateFrame("Frame", nil, layer)
+    make.chooser = strip
+    strip:SetPoint("BOTTOMLEFT", 0, 0)
+    strip:SetPoint("BOTTOMRIGHT", 0, 0)
+    strip:SetHeight(20)
+    local shade = strip:CreateTexture(nil, "BACKGROUND")
+    shade:SetAllPoints()
+    shade:SetColorTexture(0, 0, 0, 0.6)
+    local prev = Glyph(strip, "ChevronLeft", 10, function() Step(-1) end)
+    prev:SetPoint("LEFT", 2, 0)
+    local nextb = Glyph(strip, "ChevronRight", 10, function() Step(1) end)
+    nextb:SetPoint("RIGHT", -2, 0)
+    make.valueFs = Text(strip, 8, C.text, "")
+    make.valueFs:SetPoint("CENTER")
+    make.valueFs:SetJustifyH("CENTER")
+    strip:EnableMouseWheel(true)
+    strip:SetScript("OnMouseWheel", function(_, delta) Step(delta > 0 and -1 or 1) end)
+    local hint = Text(layer, 6, C.dim)
+    hint:SetPoint("TOPLEFT", 4, -4)
+    hint:SetText("Drag: turn  \194\183  Wheel: zoom")
+
+    -- Under the picture: the caption, then Guild only and Share.
+    local below = -(MAKE_PIC_H + 4)
     make.caption = Input(f, W - 8, 16, "Write a caption...", 200)
-    make.caption:SetPoint("TOPLEFT", 4, y - 1)
-    y = y - 20
+    make.caption:SetPoint("TOPLEFT", 4, below)
 
-    -- Guild only: a switch (flips back), greyed when you have no guild.
     make.guildSw = CreateFrame("Button", nil, f)
     make.guildSw:SetSize(80, 14)
-    make.guildSw:SetPoint("TOPLEFT", 4, y)
+    make.guildSw:SetPoint("TOPLEFT", 4, below - 20)
     make.guildSw.track = make.guildSw:CreateTexture(nil, "BACKGROUND")
     make.guildSw.track:SetSize(20, 11)
     make.guildSw.track:SetPoint("LEFT")
@@ -840,7 +958,7 @@ local function BuildCreate(f)
         make.guildSw:Set(make.guild, API.HasGuild())
     end)
 
-    make.post = Flat(f, "Share", 44, 16, "primary", function()
+    make.post = Flat(f, "Share", 56, 15, "primary", function()
         if not make.look then return end
         local id = API.Post(API.Encode(make.look), make.caption:GetText() or "", (make.guild and API.HasGuild()) and "guild" or nil)
         if id then
@@ -852,28 +970,28 @@ local function BuildCreate(f)
             feed.scroll:Top()
         end
     end)
-    make.post:SetPoint("TOPRIGHT", -4, y + 1)
-    make.studio = Flat(f, "Studio", 40, 16, "secondary", function() API.Open("studio") end)
-    make.studio:SetPoint("RIGHT", make.post, "LEFT", -4, 0)
+    make.post:SetPoint("TOPRIGHT", -4, below - 20)
 end
 
 -- Create starts fresh every time (as Wowstagram's does): you, now, as you are.
 local function StartCreate()
-    make.look, make.guild, make.choice = nil, false, {}
+    make.look, make.guild, make.choice, make.stash = nil, false, {}, {}
     make.caption:SetText("")
     make.post:SetUsable(false)
-    for _, row in ipairs(make.rows) do row.value:SetText("...") end
+    ShowValue()
     API.CurrentOutfitLook(function(lookString)
         if current ~= "create" then return end
         make.look = API.Decode(lookString)
-        for _, row in ipairs(make.rows) do
-            local list = make.options[row.listKey] or {}
-            local at = 1
-            for i, o in ipairs(list) do if o.key == make.look[row.field] then at = i end end
-            make.choice[row.field] = at
-            row.value:SetText(list[at] and list[at].label or "")
+        for _, t in ipairs(TOOLS) do
+            if t.list then -- (Outfit has buttons, not a list)
+                local list = make.options[t.list] or {}
+                local at = 1
+                for i, o in ipairs(list) do if o.key == make.look[t.field] then at = i end end
+                make.choice[t.field] = at
+            end
         end
         make.post:SetUsable(true)
+        ShowValue()
         MakeRedraw()
     end)
 end
