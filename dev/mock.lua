@@ -451,3 +451,16 @@ function _methods:SetVerticalScroll(y) self._scroll = y end
 function _methods:GetVerticalScroll() return self._scroll or 0 end
 -- WoW globals for string and table helpers.
 format = format or string.format
+
+-- Tickers: a repeating timer with :Cancel().
+C_Timer.NewTicker = function(d, fn)
+    local t = { cancelled = false }
+    function t:Cancel() self.cancelled = true end
+    local function Again()
+        if t.cancelled then return end
+        fn(t)
+        C_Timer.After(d, Again)
+    end
+    C_Timer.After(d, Again)
+    return t
+end

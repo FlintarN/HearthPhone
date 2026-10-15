@@ -112,9 +112,69 @@ local function RevealAll()
     end
 end
 
+local function StopTimer()
+    if timerTicker then timerTicker:Cancel() timerTicker = nil end
+end
+
+local function Boom()
+    gameOver = true
+    RevealAll()
+    msgFs:SetText("|cffff4444Boom!|r")
+    StopTimer()
+    UpdateDisplay()
+end
+
+local function Won()
+    gameWon = true
+    -- The mines are shown flagged (not as if they'd gone off).
+    for c = 1, COLS do
+        for r = 1, ROWS do
+            if grid[c][r] == -1 then flagged[c][r] = true else revealed[c][r] = true end
+        end
+    end
+    mineCount = 0
+    minesFs:SetText("|cffff44440|r")
+    local elapsed = math.floor(GetTime() - startTime)
+    local best = HearthPhoneDB and HearthPhoneDB.minesBest
+    if HearthPhoneDB and (not best or elapsed < best) then
+        HearthPhoneDB.minesBest = elapsed
+        msgFs:SetText("|cff44ff44Cleared! " .. elapsed .. "s - new best!|r")
+    else
+        msgFs:SetText("|cff44ff44Cleared! " .. elapsed .. "s|r |cff888888(best " .. (best or elapsed) .. "s)|r")
+    end
+    StopTimer()
+end
+
+-- Chording: on an open number whose flags are all placed, open its other
+-- neighbours (a wrong flag means one of them is a mine).
+local function Chord(c, r)
+    local v = grid[c][r]
+    if v <= 0 then return end
+    local flags = 0
+    for dc = -1, 1 do
+        for dr = -1, 1 do
+            local nc, nr = c + dc, r + dr
+            if nc >= 1 and nc <= COLS and nr >= 1 and nr <= ROWS and flagged[nc][nr] then flags = flags + 1 end
+        end
+    end
+    if flags ~= v then return end
+    for dc = -1, 1 do
+        for dr = -1, 1 do
+            local nc, nr = c + dc, r + dr
+            if nc >= 1 and nc <= COLS and nr >= 1 and nr <= ROWS and not flagged[nc][nr] and not revealed[nc][nr] then
+                if grid[nc][nr] == -1 then return Boom() end
+                Flood(nc, nr)
+            end
+        end
+    end
+    if CheckWin() then Won() end
+    UpdateDisplay()
+end
+
 local function OnLeftClick(c, r)
     if gameOver or gameWon then return end
     if flagged[c][r] then return end
+    if revealed[c][r] then return Chord(c, r) end
 
     if firstClick then
         PlaceMines(c, r)
@@ -122,26 +182,10 @@ local function OnLeftClick(c, r)
         startTime = GetTime()
     end
 
-    if grid[c][r] == -1 then
-        -- Hit mine
-        gameOver = true
-        RevealAll()
-        msgFs:SetText("|cffff4444Boom!|r")
-        if timerTicker then timerTicker:Cancel() end
-        UpdateDisplay()
-        return
-    end
+    if grid[c][r] == -1 then return Boom() end
 
     Flood(c, r)
-
-    if CheckWin() then
-        gameWon = true
-        RevealAll()
-        local elapsed = math.floor(GetTime() - startTime)
-        msgFs:SetText("|cff44ff44Cleared! " .. elapsed .. "s|r")
-        if timerTicker then timerTicker:Cancel() end
-    end
-
+    if CheckWin() then Won() end
     UpdateDisplay()
 end
 
@@ -185,19 +229,10 @@ UpdateDisplay = function()
     end
 end
 
-local function NewGame()
-    gameOver = false
-    gameWon = false
-    firstClick = true
-    mineCount = MINES
-    startTime = 0
-    msgFs:SetText("")
-    minesFs:SetText("|cffff4444" .. mineCount .. "|r")
-    if timerTicker then timerTicker:Cancel() end
-    timerFs:SetText("|cff8888880:00|r")
-    InitGrid()
-    UpdateDisplay()
-
+-- The clock on screen (time itself comes from GetTime, so it's right even
+-- after the app was closed for a while).
+local function StartTimer()
+    StopTimer()
     timerTicker = C_Timer.NewTicker(1, function()
         if not firstClick and not gameOver and not gameWon then
             local elapsed = math.floor(GetTime() - startTime)
@@ -206,6 +241,20 @@ local function NewGame()
             timerFs:SetText("|cff888888" .. m .. ":" .. format("%02d", s) .. "|r")
         end
     end)
+end
+
+local function NewGame()
+    gameOver = false
+    gameWon = false
+    firstClick = true
+    mineCount = MINES
+    startTime = 0
+    msgFs:SetText("")
+    minesFs:SetText("|cffff4444" .. mineCount .. "|r")
+    timerFs:SetText("|cff8888880:00|r")
+    InitGrid()
+    UpdateDisplay()
+    StartTimer()
 end
 
 function PhoneMinesweeperGame:Init(parentFrame)
@@ -321,9 +370,15 @@ function PhoneMinesweeperGame:OnShow()
         NewGame()
     else
         UpdateDisplay()
+        if not gameOver and not gameWon then StartTimer() end -- (a game left running)
     end
 end
 
 function PhoneMinesweeperGame:OnHide()
-    if timerTicker then timerTicker:Cancel() end
+    StopTimer()
 end
+
+-- (for the tests)
+PhoneMinesweeperGame._test = { grid = grid, revealed = revealed, flagged = flagged, NewGame = function() NewGame() end,
+    Left = function(c, r) OnLeftClick(c, r) end, Right = function(c, r) OnRightClick(c, r) end,
+    state = function() return { over = gameOver, won = gameWon, ticking = timerTicker ~= nil } end }

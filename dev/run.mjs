@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -483,6 +483,47 @@ await A.run(`
   check(C.state().score == 0 and not C.state().processing, "Reset stops the old cascade: no points land on the new board")
 `);
 
+section('Minesweeper: first click, chording, winning, the clock');
+await A.run(`
+  local M = PhoneMinesweeperGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  PhoneMinesweeperGame:Init(page)
+  PhoneMinesweeperGame:OnShow()
+  M.Left(4, 5)
+  local safe = true
+  for dc = -1, 1 do for dr = -1, 1 do if M.grid[4 + dc][5 + dr] == -1 then safe = false end end end
+  check(safe and M.revealed[4][5], "the first click and its neighbours are never mines")
+  -- Chording: flag every mine next to an open number, then click the number
+  local cc, rr
+  for c = 1, 8 do for r = 1, 10 do
+    if not cc and M.revealed[c][r] and M.grid[c][r] > 0 then cc, rr = c, r end
+  end end
+  if cc then
+    for dc = -1, 1 do for dr = -1, 1 do
+      local nc, nr = cc + dc, rr + dr
+      if nc >= 1 and nc <= 8 and nr >= 1 and nr <= 10 and M.grid[nc][nr] == -1 then M.Right(nc, nr) end
+    end end
+    M.Left(cc, rr)
+    local closed = 0
+    for dc = -1, 1 do for dr = -1, 1 do
+      local nc, nr = cc + dc, rr + dr
+      if nc >= 1 and nc <= 8 and nr >= 1 and nr <= 10 and not M.revealed[nc][nr] and not M.flagged[nc][nr] then closed = closed + 1 end
+    end end
+    check(closed == 0 and not M.state().over, "clicking a number with its flags placed opens the rest around it")
+  end
+  -- Leaving and coming back keeps the clock going
+  PhoneMinesweeperGame:OnHide()
+  check(not M.state().ticking, "the clock stops while the app is closed")
+  PhoneMinesweeperGame:OnShow()
+  check(M.state().ticking, "and starts again when it's opened mid-game")
+  -- Win: open every safe cell
+  for c = 1, 8 do for r = 1, 10 do if M.grid[c][r] ~= -1 and not M.revealed[c][r] then M.Left(c, r) end end end
+  local mineShown = false
+  for c = 1, 8 do for r = 1, 10 do if M.grid[c][r] == -1 and (M.revealed[c][r] or not M.flagged[c][r]) then mineShown = true end end end
+  check(M.state().won and not mineShown, "a win shows the mines flagged, not blown up")
+  check(HearthPhoneDB.minesBest ~= nil, "the best time is saved")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -601,7 +642,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 
