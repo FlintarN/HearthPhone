@@ -757,16 +757,18 @@ OpenPerson = function(id)
 end
 
 ---------------------------------------------------------------------------
--- Create, laid out like Wowstagram's Studio: the picture, and beside it the
--- tool column (icon + name): Outfit, Pose, Framing, Backdrop, Filter, and
--- Studio (the full window). The chosen tool's choices run along the bottom
--- of the picture. Drag the picture to turn it, the wheel zooms. Under it:
--- the caption, Guild only and Share. It all fits the page (232 high):
--- picture 190 + caption 16 + a row 15.
+-- Create, as Instagram does it on a phone:
+--   1. Edit: the picture fills the page. Tools down its right edge (Outfit,
+--      Pose, Framing, Backdrop, Filter, Studio) and Next at the top. Drag
+--      the picture to turn it, the wheel zooms.
+--   2. A tool opens a full-page list of its choices (the picture is hidden
+--      meanwhile, so the 3D model can't draw through it). Pick one: the list
+--      closes and the picture shows it. Pick another tool, and so on.
+--   3. Next: the Share page (thumbnail, caption, Guild only, Share). Back
+--      returns to the picture as you left it.
 ---------------------------------------------------------------------------
-local make = { look = nil, choice = {}, guild = false, tool = "pose", stash = {} }
-local MAKE_PIC_W, MAKE_PIC_H = 150, 190
-local COL_W = W - MAKE_PIC_W - 2
+local make = { look = nil, choice = {}, guild = false, stash = {}, needStart = true }
+local EDIT_W, EDIT_H = W, math.floor(W * 5 / 4)  -- 181 x 226: the page is 232 high
 local TOOLS = {
     { key = "outfit", label = "Outfit", icon = "ToolOutfit" },
     { key = "pose", list = "poses", field = "pose", label = "Pose", icon = "ToolPose" },
@@ -774,177 +776,236 @@ local TOOLS = {
     { key = "bg", list = "backgrounds", field = "bg", label = "Backdrop", icon = "ToolImage" },
     { key = "filter", list = "filters", field = "filter", label = "Filter", icon = "ToolFilter" },
 }
+local PICK_ROW = 18
 
 local function MakeRedraw()
-    if make.look then make.pic:SetLook(make.look, API.Me()) end
-end
-
-local function ToolOf(key)
-    for _, t in ipairs(TOOLS) do if t.key == key then return t end end
+    if make.look then
+        make.pic:SetLook(make.look, API.Me())
+        if make.thumb then make.thumb:SetLook(make.look, API.Me()) end
+    end
 end
 
 local function AllOff() return make.look ~= nil and next(make.look.slots or {}) == nil end
 
--- The strip along the bottom: the chosen tool and its value (Outfit: its
--- two buttons instead).
-local function ShowValue()
-    local t = ToolOf(make.tool)
-    local outfit = t.key == "outfit"
-    make.chooser:SetShown(not outfit)
-    make.outfitBar:SetShown(outfit)
-    if outfit then
-        make.naked:SetLabel(AllOff() and next(make.stash) and "Put all on" or "Take all off")
-    else
-        local list = make.options[t.list] or {}
-        local at = make.choice[t.field]
-        make.valueFs:SetText(Hex(C.dim) .. t.label .. "|r  " .. (make.look and list[at] and list[at].label or "..."))
-    end
-    for key, b in pairs(make.toolBtns) do b:SetChosen(key == make.tool) end
-end
-
-local function Step(d)
-    local t = ToolOf(make.tool)
-    if not t.list then return end
-    local list = make.options[t.list] or {}
-    if #list == 0 or not make.look then return end
-    make.choice[t.field] = ((make.choice[t.field] or 1) - 1 + d) % #list + 1
-    make.look[t.field] = list[make.choice[t.field]].key
-    ShowValue()
-    MakeRedraw()
-end
-
--- A tool in the column: icon over its name, a grey rounded box when chosen
--- (as Studio's).
+-- A round tool on the picture: dark disc, white icon, its name under it.
 local function ToolButton(parentFrame, icon, label, onClick)
     local b = CreateFrame("Button", nil, parentFrame)
-    b:SetSize(COL_W, 30)
-    b.box = Rounded(b, C.raised, 5)
+    b:SetSize(30, 30)
+    b.disc = b:CreateTexture(nil, "BACKGROUND")
+    b.disc:SetSize(20, 20)
+    b.disc:SetPoint("TOP", 0, 0)
+    b.disc:SetTexture(ART .. "Circle")
+    b.disc:SetVertexColor(0, 0, 0, 0.6)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(13, 13)
-    b.icon:SetPoint("TOP", 0, -3)
+    b.icon:SetSize(12, 12)
+    b.icon:SetPoint("CENTER", b.disc, "CENTER")
     b.icon:SetTexture(ART .. icon)
-    b.fs = Text(b, 6, C.dim)
-    b.fs:SetPoint("TOP", b.icon, "BOTTOM", 0, -2)
+    b.fs = Text(b, 6, C.text, "OUTLINE")
+    b.fs:SetPoint("TOP", b.disc, "BOTTOM", 0, -1)
     b.fs:SetJustifyH("CENTER")
     b.fs:SetText(label)
-    function b:SetChosen(on)
-        self.box:SetColor(C.raised, on and 1 or 0)
-        local c = on and C.text or C.dim
-        self.fs:SetTextColor(c[1], c[2], c[3], 1)
-    end
-    b:SetChosen(false)
     b:SetScript("OnEnter", function(self) self.icon:SetAlpha(0.7) end)
     b:SetScript("OnLeave", function(self) self.icon:SetAlpha(1) end)
     b:SetScript("OnClick", onClick)
     return b
 end
 
+---------------------------------------------------------------------------
+-- The chooser: a full-page list over the picture
+---------------------------------------------------------------------------
+local picker = {}
+
+local function ClosePicker()
+    picker.frame:Hide()
+    make.pic:Show()
+    MakeRedraw()
+end
+
+-- rows: { { label, chosen, onPick }, ... }
+local function OpenPicker(title, rows)
+    make.pic:Hide()
+    picker.title:SetText(title)
+    for i, r in ipairs(rows) do
+        local b = picker.rows[i]
+        if not b then
+            b = CreateFrame("Button", nil, picker.content)
+            b:SetSize(W - 8, PICK_ROW - 2)
+            b:SetPoint("TOPLEFT", 4, -((i - 1) * PICK_ROW))
+            b.box = Rounded(b, C.raised, 5)
+            b.fs = Text(b, 9, C.text)
+            b.fs:SetPoint("LEFT", 8, 0)
+            b.check = b:CreateTexture(nil, "ARTWORK")
+            b.check:SetSize(8, 8)
+            b.check:SetPoint("RIGHT", -8, 0)
+            b.check:SetTexture(ART .. "Circle")
+            b.check:SetVertexColor(C.blue[1], C.blue[2], C.blue[3], 1)
+            b:SetScript("OnEnter", function(self) self.box:SetColor(C.raised, 1) end)
+            b:SetScript("OnLeave", function(self) self.box:SetColor(C.raised, self.chosen and 1 or 0.35) end)
+            picker.rows[i] = b
+        end
+        b.chosen = r[2]
+        b.fs:SetText(r[1])
+        local c = r[2] and C.text or C.dim
+        b.fs:SetTextColor(c[1], c[2], c[3], 1)
+        b.box:SetColor(C.raised, r[2] and 1 or 0.35)
+        b.check:SetShown(r[2] and true or false)
+        b:SetScript("OnClick", function()
+            r[3]()
+            ClosePicker()
+        end)
+        b:Show()
+    end
+    for i = #rows + 1, #picker.rows do picker.rows[i]:Hide() end
+    picker.content:SetHeight(math.max(1, #rows * PICK_ROW))
+    -- Open at the chosen one.
+    local at = 1
+    for i, r in ipairs(rows) do if r[2] then at = i end end
+    local viewH = picker.scroll:GetHeight() or 180
+    local max = math.max(0, #rows * PICK_ROW - viewH)
+    picker.scroll:SetVerticalScroll(math.min(max, math.max(0, (at - 3) * PICK_ROW)))
+    picker.frame:Show()
+end
+
+local function OpenTool(t)
+    if t.key == "outfit" then
+        local naked = AllOff() and next(make.stash)
+        OpenPicker("Outfit", {
+            { naked and "Put all on" or "Take all off", false, function()
+                if not make.look then return end
+                if naked then
+                    for slot, sl in pairs(make.stash) do make.look.slots[slot] = sl end
+                    make.stash = {}
+                else
+                    make.stash = {}
+                    for slot, sl in pairs(make.look.slots or {}) do make.stash[slot] = sl end
+                    make.look.slots = {}
+                end
+            end },
+            { "Wear my current outfit", false, function()
+                API.CurrentOutfitLook(function(lookString)
+                    if not make.look then return end
+                    make.look.slots = API.Decode(lookString).slots
+                    make.stash = {}
+                    MakeRedraw()
+                end)
+            end },
+            { Hex(C.blue) .. "Item by item: open Studio|r", false, function() API.Open("studio") end },
+        })
+        return
+    end
+    local list = make.options[t.list] or {}
+    local rows = {}
+    for i, o in ipairs(list) do
+        rows[i] = { o.label, make.choice[t.field] == i, function()
+            make.choice[t.field] = i
+            if make.look then make.look[t.field] = o.key end
+        end }
+    end
+    OpenPicker(t.label, rows)
+end
+
+---------------------------------------------------------------------------
+-- The pages
+---------------------------------------------------------------------------
 local function BuildCreate(f)
     make.options = API.Options()
-    make.pic = API.NewPicture(f, MAKE_PIC_W, MAKE_PIC_H, {
+    make.pic = API.NewPicture(f, EDIT_W, EDIT_H, {
         interactive = true,
         onChange = function(look) make.look = look end, -- (turned or zoomed by hand)
     })
-    make.pic:SetPoint("TOPLEFT", 2, -1)
-    -- Our controls on the picture go on its top layer (above the 3D model).
+    make.pic:SetPoint("TOP", 0, -2)
+    -- Our controls go on the picture's top layer (above the 3D model).
     local over = make.pic.over or make.pic
     local layer = CreateFrame("Frame", nil, over)
     layer:SetAllPoints(make.pic)
     layer:SetFrameLevel(over:GetFrameLevel() + 3)
 
-    -- The tool column, beside the picture (as Studio's)
-    make.toolBtns = {}
-    local y = -1
+    local y = -26
     for _, t in ipairs(TOOLS) do
-        local key = t.key
-        local b = ToolButton(f, t.icon, t.label, function()
-            make.tool = key
-            ShowValue()
+        local tool = t
+        local b = ToolButton(layer, t.icon, t.label, function()
+            if make.look then OpenTool(tool) end
         end)
-        b:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 2, y)
-        make.toolBtns[key] = b
-        y = y - 30
+        b:SetPoint("TOPRIGHT", -3, y)
+        y = y - 32
     end
-    local sep = Line(f)
-    sep:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 6, y - 1)
-    sep:SetWidth(COL_W - 8)
-    local studio = ToolButton(f, "ToolSparkle", "Studio", function() API.Open("studio") end)
-    studio:SetPoint("TOPLEFT", make.pic, "TOPRIGHT", 2, y - 4)
+    local studio = ToolButton(layer, "ToolSparkle", "Studio", function() API.Open("studio") end)
+    studio:SetPoint("TOPRIGHT", -3, y)
 
-    -- Outfit's two buttons along the bottom of the picture
-    make.outfitBar = CreateFrame("Frame", nil, layer)
-    make.outfitBar:SetPoint("BOTTOMLEFT")
-    make.outfitBar:SetPoint("BOTTOMRIGHT")
-    make.outfitBar:SetHeight(22)
-    local oshade = make.outfitBar:CreateTexture(nil, "BACKGROUND")
-    oshade:SetAllPoints()
-    oshade:SetColorTexture(0, 0, 0, 0.6)
-    make.naked = Flat(make.outfitBar, "Take all off", 64, 15, "secondary", function()
-        if not make.look then return end
-        -- One switch: the pieces wait aside, Put all on brings them back.
-        if AllOff() and next(make.stash) then
-            for slot, sl in pairs(make.stash) do make.look.slots[slot] = sl end
-            make.stash = {}
-        else
-            make.stash = {}
-            for slot, sl in pairs(make.look.slots or {}) do make.stash[slot] = sl end
-            make.look.slots = {}
-        end
-        ShowValue()
-        MakeRedraw()
+    make.next = Flat(layer, "Next", 40, 16, "primary", function()
+        if make.look then Show("share", true) end
     end)
-    make.naked:SetPoint("LEFT", 4, 0)
-    local mine = Flat(make.outfitBar, "Wear mine", 56, 15, "link", function()
-        API.CurrentOutfitLook(function(lookString)
-            if not make.look then return end
-            make.look.slots = API.Decode(lookString).slots
-            make.stash = {}
-            ShowValue()
-            MakeRedraw()
-        end)
-    end)
-    mine:SetPoint("RIGHT", -4, 0)
-
-    -- The other tools' value along the bottom: < Pose  Stand >
-    local strip = CreateFrame("Frame", nil, layer)
-    make.chooser = strip
-    strip:SetPoint("BOTTOMLEFT", 0, 0)
-    strip:SetPoint("BOTTOMRIGHT", 0, 0)
-    strip:SetHeight(20)
-    local shade = strip:CreateTexture(nil, "BACKGROUND")
-    shade:SetAllPoints()
-    shade:SetColorTexture(0, 0, 0, 0.6)
-    local prev = Glyph(strip, "ChevronLeft", 10, function() Step(-1) end)
-    prev:SetPoint("LEFT", 2, 0)
-    local nextb = Glyph(strip, "ChevronRight", 10, function() Step(1) end)
-    nextb:SetPoint("RIGHT", -2, 0)
-    make.valueFs = Text(strip, 8, C.text, "")
-    make.valueFs:SetPoint("CENTER")
-    make.valueFs:SetJustifyH("CENTER")
-    strip:EnableMouseWheel(true)
-    strip:SetScript("OnMouseWheel", function(_, delta) Step(delta > 0 and -1 or 1) end)
-    local hint = Text(layer, 6, C.dim)
-    hint:SetPoint("TOPLEFT", 4, -4)
+    make.next:SetPoint("TOPRIGHT", -4, -4)
+    local hint = Text(layer, 6, C.text, "OUTLINE")
+    hint:SetPoint("BOTTOMLEFT", 5, 5)
     hint:SetText("Drag: turn  \194\183  Wheel: zoom")
+    make.wait = Text(layer, 8, C.dim)
+    make.wait:SetPoint("CENTER")
+    make.wait:SetText("Getting your outfit...")
 
-    -- Under the picture: the caption, then Guild only and Share.
-    local below = -(MAKE_PIC_H + 4)
-    make.caption = Input(f, W - 8, 16, "Write a caption...", 200)
-    make.caption:SetPoint("TOPLEFT", 4, below)
+    -- The chooser covers the whole page.
+    picker.frame = CreateFrame("Frame", nil, f)
+    picker.frame:SetAllPoints()
+    picker.frame:SetFrameLevel(layer:GetFrameLevel() + 5)
+    picker.frame:EnableMouse(true)
+    Fill(picker.frame, C.bg, "BACKGROUND")
+    local close = Glyph(picker.frame, "Close", 9, ClosePicker)
+    close:SetPoint("TOPLEFT", 2, -2)
+    picker.title = Text(picker.frame, 10, C.text, "")
+    picker.title:SetPoint("TOP", 0, -5)
+    picker.title:SetJustifyH("CENTER")
+    local sc = CreateFrame("ScrollFrame", nil, picker.frame)
+    sc:SetPoint("TOPLEFT", 0, -20)
+    sc:SetPoint("BOTTOMRIGHT", 0, 2)
+    local content = CreateFrame("Frame", nil, sc)
+    content:SetSize(W, 1)
+    sc:SetScrollChild(content)
+    sc:EnableMouseWheel(true)
+    sc:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, content:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.min(max, math.max(0, self:GetVerticalScroll() - delta * PICK_ROW * 2)))
+    end)
+    picker.scroll, picker.content, picker.rows = sc, content, {}
+    picker.frame:Hide()
+end
+
+-- Share: a thumbnail, the caption, Guild only, Share.
+local function BuildShare(f)
+    make.thumb = API.NewPicture(f, 60, 75, {})
+    make.thumb:SetPoint("TOPLEFT", 4, -6)
+    make.caption = CreateFrame("EditBox", nil, f)
+    make.caption:SetPoint("TOPLEFT", make.thumb, "TOPRIGHT", 6, 0)
+    make.caption:SetSize(W - 74, 75)
+    make.caption:SetMultiLine(true)
+    make.caption:SetAutoFocus(false)
+    make.caption:SetFont("Fonts\\FRIZQT__.TTF", 8, "")
+    make.caption:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
+    make.caption:SetTextInsets(5, 5, 5, 5)
+    make.caption:SetMaxLetters(200)
+    Rounded(make.caption, C.raised, 6)
+    local hint = Text(make.caption, 8, C.faint)
+    hint:SetPoint("TOPLEFT", 5, -5)
+    hint:SetText("Write a caption...")
+    make.caption:SetScript("OnTextChanged", function(self) hint:SetShown((self:GetText() or "") == "") end)
+    make.caption:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    local line = Line(f)
+    line:SetPoint("TOPLEFT", 0, -88)
+    line:SetPoint("TOPRIGHT", 0, -88)
 
     make.guildSw = CreateFrame("Button", nil, f)
-    make.guildSw:SetSize(80, 14)
-    make.guildSw:SetPoint("TOPLEFT", 4, below - 20)
+    make.guildSw:SetSize(W - 8, 18)
+    make.guildSw:SetPoint("TOPLEFT", 4, -94)
+    make.guildSw.fs = Text(make.guildSw, 9, C.text)
+    make.guildSw.fs:SetPoint("LEFT")
+    make.guildSw.fs:SetText("Guild only")
     make.guildSw.track = make.guildSw:CreateTexture(nil, "BACKGROUND")
-    make.guildSw.track:SetSize(20, 11)
-    make.guildSw.track:SetPoint("LEFT")
+    make.guildSw.track:SetSize(24, 13)
+    make.guildSw.track:SetPoint("RIGHT")
     make.guildSw.track:SetTexture(ART .. "Pill")
     make.guildSw.knob = make.guildSw:CreateTexture(nil, "ARTWORK")
-    make.guildSw.knob:SetSize(9, 9)
+    make.guildSw.knob:SetSize(11, 11)
     make.guildSw.knob:SetTexture(ART .. "Circle")
-    make.guildSw.fs = Text(make.guildSw, 8, C.text)
-    make.guildSw.fs:SetPoint("LEFT", make.guildSw.track, "RIGHT", 4, 0)
-    make.guildSw.fs:SetText("Guild only")
     function make.guildSw:Set(on, usable)
         self:SetEnabled(usable)
         self:SetAlpha(usable and 1 or 0.4)
@@ -957,59 +1018,74 @@ local function BuildCreate(f)
         make.guild = not make.guild
         make.guildSw:Set(make.guild, API.HasGuild())
     end)
+    local gnote = Text(f, 7, C.dim)
+    gnote:SetPoint("TOPLEFT", 4, -114)
+    gnote:SetWidth(W - 8)
+    gnote:SetText("Only your guildmates see it.")
 
-    make.post = Flat(f, "Share", 56, 15, "primary", function()
+    make.post = Flat(f, "Share", W - 8, 20, "primary", function()
         if not make.look then return end
         local id = API.Post(API.Encode(make.look), make.caption:GetText() or "", (make.guild and API.HasGuild()) and "guild" or nil)
         if id then
             make.caption:SetText("")
             make.caption:ClearFocus()
+            make.needStart = true
             stack = {}
             feed.filter = (make.guild and API.HasGuild()) and "guild" or "all"
             Show("feed", false)
             feed.scroll:Top()
         end
     end)
-    make.post:SetPoint("TOPRIGHT", -4, below - 20)
+    make.post:SetPoint("TOPLEFT", 4, -132)
 end
 
--- Create starts fresh every time (as Wowstagram's does): you, now, as you are.
+-- Create starts fresh when you come in with + (as Wowstagram's does): you,
+-- now, as you are. Coming back from Share keeps what you did.
 local function StartCreate()
     make.look, make.guild, make.choice, make.stash = nil, false, {}, {}
     make.caption:SetText("")
-    make.post:SetUsable(false)
-    ShowValue()
+    make.next:SetUsable(false)
+    make.wait:Show()
+    picker.frame:Hide()
+    make.pic:Show()
     API.CurrentOutfitLook(function(lookString)
         if current ~= "create" then return end
         make.look = API.Decode(lookString)
         for _, t in ipairs(TOOLS) do
-            if t.list then -- (Outfit has buttons, not a list)
+            if t.list then
                 local list = make.options[t.list] or {}
                 local at = 1
                 for i, o in ipairs(list) do if o.key == make.look[t.field] then at = i end end
                 make.choice[t.field] = at
             end
         end
-        make.post:SetUsable(true)
-        ShowValue()
+        make.wait:Hide()
+        make.next:SetUsable(true)
         MakeRedraw()
     end)
 end
 
 local function RefreshCreate(fresh)
-    if fresh then StartCreate() end
+    if make.needStart then
+        make.needStart = false
+        StartCreate()
+    end
+end
+
+local function RefreshShare(fresh)
+    if fresh then MakeRedraw() end
     make.guildSw:Set(make.guild and API.HasGuild(), API.HasGuild())
 end
 
 ---------------------------------------------------------------------------
 -- The app
 ---------------------------------------------------------------------------
-local TITLES = { post = "Post", comments = "Comments", create = "New post" }
+local TITLES = { post = "Post", comments = "Comments", create = "New post", share = "Share" }
 
 local function RefreshNav()
     if not navBtns then return end
     navBtns.home:SetIcon(current == "feed" and "HomeFill" or "Home")
-    navBtns.create:SetIcon("Plus", current == "create" and C.text or C.dim)
+    navBtns.create:SetIcon("Plus", (current == "create" or current == "share") and C.text or C.dim)
     local mine = current == "person" and person.id == API.Me()
     navBtns.me.icon:SetAlpha(mine and 1 or 0.6)
 end
@@ -1022,7 +1098,8 @@ Refresh = function(fresh)
     elseif current == "post" then RefreshPost(fresh)
     elseif current == "comments" then RefreshComments(fresh)
     elseif current == "person" then RefreshPerson(fresh)
-    elseif current == "create" then RefreshCreate(fresh) end
+    elseif current == "create" then RefreshCreate(fresh)
+    elseif current == "share" then RefreshShare(fresh) end
 end
 
 local function Build()
@@ -1062,7 +1139,9 @@ local function Build()
     end)
     navBtns.home:SetPoint("CENTER", nav, "LEFT", W / 6 + 4, 0)
     navBtns.create = Glyph(nav, "Plus", 13, function()
-        if current ~= "create" then Show("create", true) end
+        -- (+ always starts a new picture)
+        make.needStart = true
+        if current == "create" then Refresh(true) else Show("create", true) end
     end)
     navBtns.create:SetPoint("CENTER", nav, "CENTER", 0, 0)
     navBtns.me = Avatar(nav, 14)
@@ -1083,6 +1162,7 @@ local function Build()
     Page("comments", BuildComments)
     Page("person", BuildPerson)
     Page("create", BuildCreate)
+    Page("share", BuildShare)
 
     -- Wowstagram's data changed (network, or its own window): redraw.
     API.OnChange(function() Refresh(false) end)
@@ -1114,8 +1194,16 @@ end
 
 -- (for the tests)
 App._test = {
-    OpenCreate = function() if current ~= "create" then Show("create", true) end end,
-    Share = function() local f = make.post:GetScript("OnClick") if f then f(make.post) end end, shareUsable = function() return make.post:IsEnabled() end,
+    OpenCreate = function() make.needStart = true if current ~= "create" then Show("create", true) end end,
+    Share = function() local f = make.post:GetScript("OnClick") if f then f(make.post) end end, shareUsable = function() return make.next:IsEnabled() end,
+    Pick = function(toolKey, n)
+        for _, t in ipairs(TOOLS) do if t.key == toolKey then OpenTool(t) end end
+        local row = picker.rows[n]
+        local f = row and row:GetScript("OnClick")
+        if f then f(row) end
+    end,
+    look = function() return make.look end, pickerShown = function() return picker.frame:IsShown() end,
+    picShown = function() return make.pic:IsShown() end,
     SetCaption = function(t) make.caption:SetText(t) end,
     feedRows = function()
         local n = 0

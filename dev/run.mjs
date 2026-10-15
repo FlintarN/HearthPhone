@@ -835,7 +835,15 @@ if (!WG_FILES) {
       end
     end
     local T = PhoneWowstagramApp._test
-    check(T.shareUsable(), "Share is usable once your outfit is read")
+    check(T.shareUsable(), "Next is usable once your outfit is read")
+    -- A tool opens a full-page list over the picture; a pick closes it and shows the picture
+    local poses = WowstagramAPI.Options().poses
+    T.Pick("pose", 3)
+    check(not T.pickerShown() and T.picShown(), "picking closes the list and shows the picture again")
+    check(T.look().pose == poses[3].key, "and the pick is on the picture: " .. tostring(T.look().pose))
+    local filters = WowstagramAPI.Options().filters
+    T.Pick("filter", 2)
+    check(T.look().filter == filters[2].key, "another tool, another pick")
     T.SetCaption("From my phone #hearthphone")
     T.Share()
     local feed = WowstagramAPI.Feed()
