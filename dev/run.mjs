@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -713,6 +713,45 @@ await A.run(`
   check(S.state().over, "a held key doesn't restart")
 `);
 
+section('Agar.io: mass, send limit, checked eats, bots');
+await A.run(`
+  local G = PhoneAgarioGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneAgarioGame:Init(page)
+  Advance(3)                                  -- (joins the arena channel)
+  PhoneAgarioGame:OnShow()
+  check(G.Mass(8) == 10, "you start at mass 10")
+  check(G.Grow(8, 9) > 8.4 and G.Grow(8, 9) < 8.7 and G.Grow(40, 9) - 40 < 0.15, "food grows you by area: big blobs grow slowly")
+  -- 20 seconds of play: nothing refused by WoW's send limit
+  local refused = SENDS_REFUSED or 0
+  OUTBOX = {}
+  G.me.r, G.me.alive = 25, true  -- (big enough that the bots flee)
+  for i = 1, 400 do G.Step(0.05) if i % 20 == 0 then Advance(1) end end
+  local agarSent = 0
+  for _, e in ipairs(OUTBOX) do if tostring(e[2]):match("^PhoneAgar") then agarSent = agarSent + 1 end end
+  check(agarSent >= 30, "positions are sent (" .. agarSent .. " in 20 s)")
+  check((SENDS_REFUSED or 0) == refused, "positions stay under WoW's send limit (none dropped)")
+  -- Bots while alone
+  local bots = 0
+  for name, p in pairs(G.others) do if p.bot then bots = bots + 1 end end
+  check(bots == 3, "alone in the arena: three practice bots")
+  for name, p in pairs(G.others) do if p.bot then p.x, p.y = 590, 590 end end
+  -- A real player shows up: the bots go
+  G.me.x, G.me.y, G.me.r, G.me.alive = 100, 100, 10, true
+  G.Msg("PhoneAgar2", "POS\\001Bram-Silvermoon\\001MAGE\\001500\\001500\\0019", "CHANNEL", "Bram-Silvermoon")
+  G.Step(0.05)
+  bots = 0
+  for name, p in pairs(G.others) do if p.bot then bots = bots + 1 end end
+  check(bots == 0 and G.others["Bram-Silvermoon"], "a real player arrives, the bots leave")
+  -- A small, far player says they ate me: not believed
+  G.Msg("PhoneAgar", "EAT\\001Bram-Silvermoon\\001Flint-ArgentDawn", "CHANNEL", "Bram-Silvermoon")
+  check(G.me.alive, "an eat from someone small and far away is ignored")
+  -- Big and right here, and the eat rides in their position: I'm gone
+  G.Msg("PhoneAgar3", "POS\\001Bram-Silvermoon\\001MAGE\\001105\\001100\\00130\\001Flint-ArgentDawn", "CHANNEL", "Bram-Silvermoon")
+  check(not G.me.alive, "a big blob next to me that says it ate me (in its position update): eaten")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -831,7 +870,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

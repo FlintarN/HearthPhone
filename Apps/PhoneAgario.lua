@@ -9,6 +9,10 @@ PhoneAgarioGame = {}
 -- Constants
 ---------------------------------------------------------------------------
 local ADDON_PREFIX = "PhoneAgar"
+-- WoW lets each prefix send about one message a second (after a short
+-- burst) and newer clients drop the rest: positions take turns over three.
+local PREFIXES = { "PhoneAgar", "PhoneAgar2", "PhoneAgar3" }
+local OURS = { PhoneAgar = true, PhoneAgar2 = true, PhoneAgar3 = true }
 local CHANNEL_NAME = "xtHearthAgar"
 local SEP = "\001"
 local ARENA_W, ARENA_H = 600, 600       -- world size
@@ -17,10 +21,15 @@ local START_RADIUS = 8
 local MIN_RADIUS = 6
 local MAX_RADIUS = 60
 local TICK_RATE = 0.05                    -- game loop interval (20 fps)
-local SYNC_RATE = 0.4                     -- broadcast position every 0.4s
+local SYNC_RATE = 0.5                     -- broadcast position every 0.5s (over 3 prefixes)
 local TIMEOUT = 8                         -- remove player after 8s silence
 local SPEED_BASE = 80                     -- pixels/sec at radius 8
 local EAT_RATIO = 0.85                    -- must be this fraction smaller to be eaten
+local EAT_REPEAT = 3                      -- "I ate X" rides along in positions this long
+local FOOD_MASS = 9                       -- r^2 a food dot adds (growth slows as you grow)
+local SWALLOW = 0.85                      -- share of a swallowed blob's mass you get
+local DECAY_FROM = 30                     -- only blobs bigger than this shrink
+local BOT_COUNT = 3                       -- practice blobs while nobody else is here
 
 ---------------------------------------------------------------------------
 -- State
@@ -39,12 +48,17 @@ local leaderRows = {}
 local foodTextures = {}
 local myTex, myLabel
 local gridLines = {}
+local recentEats = {}        -- [id] = GetTime() we ate them (repeated in positions)
+local nextPrefix = 0
+local lastReal = 0           -- when we last heard from a real player
 
 ---------------------------------------------------------------------------
 -- Helpers
 ---------------------------------------------------------------------------
 -- Players are known by their id (ns.SenderId), taken from who WoW says
 -- sent a message, never from a name written inside it.
+local StepBots -- (forward)
+
 local function GetMyName()
     return ns.Me()
 end
@@ -113,6 +127,12 @@ end
 ---------------------------------------------------------------------------
 local sendQueue = {}
 local function QueueSend(msg)
+    -- (only the latest position is worth sending)
+    if msg:sub(1, 3) == "POS" then
+        for i = #sendQueue, 1, -1 do
+            if sendQueue[i]:sub(1, 3) == "POS" then table.remove(sendQueue, i) end
+        end
+    end
     table.insert(sendQueue, msg)
 end
 
@@ -121,21 +141,29 @@ local function FlushQueue()
     local chanId = GetChannelName(CHANNEL_NAME)
     if chanId == 0 then return end
     for _, msg in ipairs(sendQueue) do
-        C_ChatInfo.SendAddonMessage(ADDON_PREFIX, msg, "CHANNEL", chanId)
+        nextPrefix = nextPrefix % #PREFIXES + 1
+        pcall(C_ChatInfo.SendAddonMessage, PREFIXES[nextPrefix], msg, "CHANNEL", chanId)
     end
     sendQueue = {}
 end
 
 local function BroadcastPosition()
     if not myBlob.alive then return end
+    -- Field 7: who we ate in the last few seconds (in case an EAT got lost).
+    local eaten, now = {}, GetTime()
+    for id, t in pairs(recentEats) do
+        if now - t <= EAT_REPEAT then eaten[#eaten + 1] = id else recentEats[id] = nil end
+    end
     local msg = "POS" .. SEP .. GetMyName() .. SEP .. GetMyClass() .. SEP
                 .. string.format("%.0f", myBlob.x) .. SEP
                 .. string.format("%.0f", myBlob.y) .. SEP
-                .. string.format("%.1f", myBlob.r)
+                .. string.format("%.1f", myBlob.r) .. SEP
+                .. table.concat(eaten, ",")
     QueueSend(msg)
 end
 
 local function BroadcastDeath(victimName)
+    recentEats[victimName] = GetTime()
     local msg = "EAT" .. SEP .. GetMyName() .. SEP .. victimName
     QueueSend(msg)
 end
@@ -154,17 +182,27 @@ local function GetDB()
     return HearthPhoneDB.agario
 end
 
+-- Mass: what the score shows (10 at the start; it grows with the area).
+local function Mass(r) return math.floor(r * r / (START_RADIUS * START_RADIUS) * 10) end
+
 local function LoadHighScore()
     local db = GetDB()
-    highScore = db.highScore or 0
+    if not db.bestMass and db.highScore then db.bestMass = Mass(db.highScore) end -- (it was a radius)
+    highScore = db.bestMass or 0
 end
 
 local function SaveHighScore()
     local db = GetDB()
-    if myBlob.r > highScore then
-        highScore = myBlob.r
-        db.highScore = highScore
+    local m = Mass(myBlob.r)
+    if m > highScore then
+        highScore = m
+        db.bestMass = highScore
     end
+end
+
+-- Growing by area: mass adds, so a big blob grows slowly.
+local function Grow(r, addMass)
+    return math.min(MAX_RADIUS, math.sqrt(r * r + addMass))
 end
 
 ---------------------------------------------------------------------------
@@ -372,7 +410,7 @@ local function RenderFrame()
         local cc = ClassColor(p.class)
         p.tex = GetBlobTexture(canvas, p.tex, p.r, cc[1], cc[2], cc[3])
         p.label = GetBlobLabel(canvas, p.label, name)
-        if sx > -MAX_RADIUS and sx < cw + MAX_RADIUS and sy > -MAX_RADIUS and sy < ch + MAX_RADIUS then
+        if not p.respawnAt and sx > -MAX_RADIUS and sx < cw + MAX_RADIUS and sy > -MAX_RADIUS and sy < ch + MAX_RADIUS then
             p.tex:ClearAllPoints()
             p.tex:SetPoint("CENTER", canvas, "TOPLEFT", sx, -sy)
             p.tex:Show()
@@ -417,7 +455,7 @@ local function UpdateLeaderboard()
         table.insert(entries, { name = ns.Display(GetMyName()), r = myBlob.r, me = true })
     end
     for name, p in pairs(remotePlobs) do
-        table.insert(entries, { name = ns.Display(name), r = p.r, me = false })
+        if not p.respawnAt then table.insert(entries, { name = p.bot and name or ns.Display(name), r = p.r, me = false }) end
     end
     table.sort(entries, function(a, b) return a.r > b.r end)
 
@@ -427,10 +465,87 @@ local function UpdateLeaderboard()
             local e = entries[i]
             if e then
                 local prefix = e.me and "|cff44ff44" or "|cffcccccc"
-                row:SetText(prefix .. i .. ". " .. e.name .. " (" .. string.format("%.0f", e.r) .. ")|r")
+                row:SetText(prefix .. i .. ". " .. e.name .. " (" .. Mass(e.r) .. ")|r")
                 row:Show()
             else
                 row:Hide()
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Practice bots: only while nobody else is in the arena (they go when a
+-- real player shows up). They eat food, chase smaller blobs and flee bigger.
+---------------------------------------------------------------------------
+local BOT_NAMES = { "Murky", "Gurgle", "Blorp" }
+local BOT_CLASSES = { "HUNTER", "MAGE", "DRUID" }
+
+local function HideBlob(p)
+    if p.tex then p.tex:Hide() end
+    if p.label then p.label:Hide() end
+end
+
+StepBots = function(dt)
+    local now = GetTime()
+    local alone = now - lastReal > 10
+    for i = 1, BOT_COUNT do
+        local id = BOT_NAMES[i] .. " (bot)"
+        local b = remotePlobs[id]
+        if not alone then
+            if b then HideBlob(b) remotePlobs[id] = nil end
+        else
+            if not b then
+                b = { bot = true, class = BOT_CLASSES[i], lastSeen = now }
+                b.x, b.y, b.r = math.random(50, ARENA_W - 50), math.random(50, ARENA_H - 50), START_RADIUS + math.random(0, 6)
+                remotePlobs[id] = b
+            end
+            if b.respawnAt then
+                HideBlob(b)
+                if now >= b.respawnAt then
+                    b.respawnAt = nil
+                    b.x, b.y, b.r = math.random(50, ARENA_W - 50), math.random(50, ARENA_H - 50), START_RADIUS
+                end
+            else
+                b.lastSeen = now
+                -- Where to: away from a bigger you, at a smaller you, else the nearest food.
+                local tx, ty
+                local d = Dist(b.x, b.y, myBlob.x, myBlob.y)
+                if myBlob.alive and d < 120 then
+                    if myBlob.r * EAT_RATIO > b.r then
+                        tx, ty = b.x + (b.x - myBlob.x), b.y + (b.y - myBlob.y)
+                    elseif b.r * EAT_RATIO > myBlob.r then
+                        tx, ty = myBlob.x, myBlob.y
+                    end
+                end
+                if not tx then
+                    local best
+                    for _, f in ipairs(foodDots) do
+                        local fd = Dist(b.x, b.y, f.x, f.y)
+                        if not best or fd < best then best, tx, ty = fd, f.x, f.y end
+                    end
+                end
+                if tx then
+                    local dx, dy = tx - b.x, ty - b.y
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    if len > 0.5 then
+                        local speed = SPEED_BASE * 0.7 / (b.r / START_RADIUS) ^ 0.5
+                        b.x = math.max(b.r, math.min(ARENA_W - b.r, b.x + dx / len * speed * dt))
+                        b.y = math.max(b.r, math.min(ARENA_H - b.r, b.y + dy / len * speed * dt))
+                    end
+                end
+                for fi, f in ipairs(foodDots) do
+                    if Dist(b.x, b.y, f.x, f.y) < b.r then
+                        b.r = Grow(b.r, FOOD_MASS)
+                        SpawnFood(fi)
+                    end
+                end
+                -- A bigger bot touching you eats you.
+                if myBlob.alive and b.r * EAT_RATIO > myBlob.r and Dist(b.x, b.y, myBlob.x, myBlob.y) < b.r then
+                    b.r = Grow(b.r, myBlob.r * myBlob.r * SWALLOW)
+                    myBlob.alive = false
+                    SaveHighScore()
+                end
             end
         end
     end
@@ -462,7 +577,7 @@ local function OnUpdate(self, dt)
         for i, f in ipairs(foodDots) do
             local d = Dist(myBlob.x, myBlob.y, f.x, f.y)
             if d < myBlob.r then
-                myBlob.r = math.min(MAX_RADIUS, myBlob.r + 0.3)
+                myBlob.r = Grow(myBlob.r, FOOD_MASS)
                 SpawnFood(i)
                 SaveHighScore()
             end
@@ -472,26 +587,38 @@ local function OnUpdate(self, dt)
     -- Eat smaller remote players
     if myBlob.alive then
         for name, p in pairs(remotePlobs) do
-            if p.r < myBlob.r * EAT_RATIO then
+            if not p.respawnAt and p.r < myBlob.r * EAT_RATIO then
                 local d = Dist(myBlob.x, myBlob.y, p.x, p.y)
                 if d < myBlob.r then
                     -- Absorb mass
-                    myBlob.r = math.min(MAX_RADIUS, myBlob.r + p.r * 0.5)
-                    BroadcastDeath(name)
+                    myBlob.r = Grow(myBlob.r, p.r * p.r * SWALLOW)
+                    if not p.bot then BroadcastDeath(name) else p.respawnAt = GetTime() + 4 end
                     -- Remove remote
                     if p.tex then p.tex:Hide() end
                     if p.label then p.label:Hide() end
-                    remotePlobs[name] = nil
+                    if not p.bot then remotePlobs[name] = nil end
                     SaveHighScore()
                 end
             end
         end
     end
 
-    -- Slow shrink over time (prevents stalemate)
-    if myBlob.alive and myBlob.r > START_RADIUS then
-        myBlob.r = math.max(START_RADIUS, myBlob.r - 0.02 * frameDt)
+    -- Only big blobs shrink, slowly (prevents stalemate)
+    if myBlob.alive and myBlob.r > DECAY_FROM then
+        myBlob.r = math.max(DECAY_FROM, myBlob.r - 0.05 * frameDt)
     end
+
+    -- Others glide to their last known spot between updates.
+    for _, p in pairs(remotePlobs) do
+        if p.tx and not p.bot then
+            local k = math.min(1, frameDt * 8)
+            p.x = p.x + (p.tx - p.x) * k
+            p.y = p.y + (p.ty - p.y) * k
+            p.r = p.r + (p.tr - p.r) * k
+        end
+    end
+
+    StepBots(frameDt)
 
     -- Sync broadcast
     syncTimer = syncTimer + frameDt
@@ -504,7 +631,7 @@ local function OnUpdate(self, dt)
     -- Timeout stale remote players
     local now = GetTime()
     for name, p in pairs(remotePlobs) do
-        if now - p.lastSeen > TIMEOUT then
+        if not p.bot and now - p.lastSeen > TIMEOUT then
             if p.tex then p.tex:Hide() end
             if p.label then p.label:Hide() end
             remotePlobs[name] = nil
@@ -636,8 +763,32 @@ end
 ---------------------------------------------------------------------------
 -- Message handler
 ---------------------------------------------------------------------------
+-- Is it believable that `eater` just ate me? Bigger than me, and close
+-- enough (with some slack for the lag between updates).
+local function CouldEatMe(eater)
+    local p = remotePlobs[eater]
+    if not p or p.bot or not myBlob.alive then return false end
+    local r = p.tr or p.r
+    return myBlob.r < r * EAT_RATIO + 1 and Dist(p.tx or p.x, p.ty or p.y, myBlob.x, myBlob.y) < r + 40
+end
+
+local function Eaten(eater, victim)
+    if victim == GetMyName() then
+        if CouldEatMe(eater) then
+            myBlob.alive = false
+            SaveHighScore()
+        end
+        return
+    end
+    local v = remotePlobs[victim]
+    if v and not v.bot then
+        HideBlob(v)
+        remotePlobs[victim] = nil
+    end
+end
+
 local function OnMessage(prefix, msg, channel, sender)
-    if prefix ~= ADDON_PREFIX then return end
+    if not OURS[prefix] then return end
     if ns.IsMe(sender) then return end
     local from = ns.SenderId(sender)
     if not from then return end
@@ -652,30 +803,20 @@ local function OnMessage(prefix, msg, channel, sender)
         local py = tonumber(parts[5])
         local pr = tonumber(parts[6])
         if name and px and py and pr then
+            lastReal = GetTime()
             if not remotePlobs[name] then
-                remotePlobs[name] = {}
+                remotePlobs[name] = { x = px, y = py, r = pr }
             end
             local p = remotePlobs[name]
-            p.x = px
-            p.y = py
-            p.r = pr
+            p.tx, p.ty, p.tr = px, py, pr  -- (drawn gliding there)
             p.class = cls or "WARRIOR"
             p.lastSeen = GetTime()
+            for victim in (parts[7] or ""):gmatch("[^,]+") do Eaten(name, ns.SenderId(victim)) end
         end
 
     elseif msgType == "EAT" then
         local victim = ns.SenderId(parts[3])
-        if victim == GetMyName() and myBlob.alive then
-            -- I got eaten
-            myBlob.alive = false
-            SaveHighScore()
-        end
-        -- Remove victim from remote list
-        if victim and remotePlobs[victim] then
-            if remotePlobs[victim].tex then remotePlobs[victim].tex:Hide() end
-            if remotePlobs[victim].label then remotePlobs[victim].label:Hide() end
-            remotePlobs[victim] = nil
-        end
+        if victim then Eaten(from, victim) end
 
     elseif msgType == "LEAVE" then
         local name = from
@@ -696,6 +837,11 @@ local function JoinChannel()
         JoinTemporaryChannel(CHANNEL_NAME)
         C_Timer.After(1, function()
             channelReady = GetChannelName(CHANNEL_NAME) ~= 0
+            -- (kept out of the chat windows)
+            for i = 1, (NUM_CHAT_WINDOWS or 10) do
+                local frame = _G["ChatFrame" .. i]
+                if frame and ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, frame, CHANNEL_NAME) end
+            end
         end)
     else
         channelReady = true
@@ -780,7 +926,7 @@ UpdateLeaderboard = function()
     origUpdateLeaderboard()
     if gameFrame and gameFrame.scoreFs then
         if myBlob.alive then
-            gameFrame.scoreFs:SetText("|cff88ccffSize: " .. string.format("%.0f", myBlob.r) .. "|r")
+            gameFrame.scoreFs:SetText("|cff88ccffMass: " .. Mass(myBlob.r) .. "|r")
             gameFrame.deathFs:Hide()
         else
             gameFrame.scoreFs:SetText("|cffff6666Dead|r")
@@ -801,7 +947,7 @@ function PhoneAgarioGame:Init(parentFrame)
     if initialized then return end
     initialized = true
 
-    C_ChatInfo.RegisterAddonMessagePrefix(ADDON_PREFIX)
+    for _, prefix in ipairs(PREFIXES) do C_ChatInfo.RegisterAddonMessagePrefix(prefix) end
     BuildUI(parentFrame)
     InitFood()
     LoadHighScore()
@@ -853,3 +999,8 @@ function PhoneAgarioGame:OnHide()
     BroadcastLeave()
     FlushQueue()
 end
+
+-- (for the tests)
+PhoneAgarioGame._test = { me = myBlob, others = remotePlobs, Msg = function(...) OnMessage(...) end,
+    Step = function(dt) OnUpdate(nil, dt) end, Mass = Mass, Grow = Grow,
+    setRunning = function(v) isRunning = v end, setLastReal = function(t) lastReal = t end }
