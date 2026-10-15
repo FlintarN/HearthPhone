@@ -853,7 +853,13 @@ if (!WG_FILES) {
     T.Pick("lens", 2)
     check(T.look().lens == o.lenses[2].key, "Lens: " .. tostring(T.look().lens))
     T.Pick("sticker", 1)
-    check(#T.look().stickers == 1 and T.look().stickers[1].key == o.stickers[1].key, "a sticker goes on the picture")
+    local mode, placing = T.mode()
+    check(mode == "sticker" and placing == o.stickers[1].key and #T.look().stickers == 0, "picking a sticker waits for a tap on the picture")
+    check(T.Place(30, 40), "a tap places it")
+    local st = T.look().stickers[1]
+    check(st and st.key == o.stickers[1].key and st.x == 30 and st.y == 40, "right where you tapped")
+    check(select(2, T.mode()) == nil and T.mode() == "sticker", "then it can be dragged and sized (sticker mode stays)")
+    check(not T.Place(60, 60), "a tap without a sticker waiting places nothing")
     T.Pick("text", 2)
     check(T.look().text and T.look().text.style == o.textStyles[2].key, "Text: a style")
     T.look().text.text = "Hello Azeroth"

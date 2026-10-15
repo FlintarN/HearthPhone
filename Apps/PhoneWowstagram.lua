@@ -845,7 +845,9 @@ end
 --      returns to the picture as you left it.
 -- (A tool whose list this Wowstagram doesn't hand out yet is left off.)
 ---------------------------------------------------------------------------
-local make = { look = nil, guild = false, stash = {}, needStart = true }
+local make = { look = nil, guild = false, stash = {}, needStart = true,
+    mode = nil,      -- nil (drag turns you), "sticker" (place / drag / size stickers) or "text" (drag the text)
+    placing = nil }  -- a sticker waiting for a tap on the picture
 local EDIT_W, EDIT_H = W, math.floor(W * 5 / 4)  -- 181 x 226: the page is 232 high
 local LEFT = {
     { key = "outfit", label = "Outfit", icon = "ToolOutfit" },
@@ -875,6 +877,23 @@ local function MakeRedraw()
 end
 
 local function AllOff() return make.look ~= nil and next(make.look.slots or {}) == nil end
+
+-- The banner over the picture while you place or move stickers or text.
+local function ShowMode()
+    if not make.banner then return end
+    local say
+    if make.placing then say = "Tap where it goes"
+    elseif make.mode == "sticker" then say = "Drag a sticker \194\183 Wheel: size \194\183 Shift: turn"
+    elseif make.mode == "text" then say = "Drag the text up or down" end
+    make.banner:SetShown(say ~= nil)
+    make.banner.fs:SetText(say or "")
+    make.hint:SetShown(say == nil)
+end
+
+local function SetMode(mode, placing)
+    make.mode, make.placing = mode, placing
+    ShowMode()
+end
 
 -- A round tool on the picture: dark disc, white icon, its name under it.
 local function ToolButton(parentFrame, icon, label, onClick)
@@ -907,6 +926,11 @@ local picker = {}
 local function ClosePicker()
     picker.input:ClearFocus()
     picker.frame:Hide()
+    -- (fresh words: drag them where you want them)
+    if picker.tool == "text" and not make.mode and make.look and make.look.text and (make.look.text.text or "") ~= "" then
+        SetMode("text")
+    end
+    picker.tool = nil
     make.pic:Show()
     MakeRedraw()
 end
@@ -1056,16 +1080,18 @@ local function StickerRows()
     local maxS = make.options.maxStickers or 8
     local rows = {}
     if #stickers > 0 then
+        rows[#rows + 1] = { Hex(C.blue) .. "Move or resize stickers|r", false, function() SetMode("sticker") end }
         rows[#rows + 1] = { Hex(C.red) .. "Remove the last sticker|r", false, function() table.remove(stickers) end, keep = true }
         rows[#rows + 1] = { Hex(C.red) .. "Remove all stickers|r", false, function() wipe(stickers) end }
     end
+    if #stickers >= maxS then
+        rows[#rows + 1] = { "A picture can have " .. maxS .. " stickers.", false, nil, info = true }
+        return rows
+    end
     for _, o in ipairs(list) do
-        rows[#rows + 1] = { o.label, false, function()
-            if #stickers >= maxS then return end
-            -- Near the middle, a little apart from the last one (as Studio does).
-            local n = #stickers
-            table.insert(stickers, { key = o.key, x = 50 + ((n * 17) % 40) - 20, y = 35 + ((n * 23) % 30), s = 22, r = 0 })
-        end, icon = o.icon, coords = o.coords, color = o.color }
+        -- Pick one, then tap the picture where it goes (as in Studio).
+        rows[#rows + 1] = { o.label, false, function() SetMode("sticker", o.key) end,
+            icon = o.icon, coords = o.coords, color = o.color }
     end
     return rows
 end
@@ -1081,7 +1107,8 @@ local function TextRows()
     for _, w in ipairs({ { "At the top", 15 }, { "In the middle", 50 }, { "At the bottom", 85 } }) do
         rows[#rows + 1] = { Hex(C.dim) .. "Place:|r " .. w[1], math.abs((t.y or 70) - w[2]) < 18, function() t.y = w[2] end, keep = true }
     end
-    rows[#rows + 1] = { Hex(C.red) .. "Remove the text|r", false, function() make.look.text = nil end }
+    rows[#rows + 1] = { Hex(C.blue) .. "Move it on the picture|r", false, function() SetMode("text") end }
+    rows[#rows + 1] = { Hex(C.red) .. "Remove the text|r", false, function() make.look.text = nil SetMode(nil) end }
     return rows, { text = t.text, hint = "Type your text...", onChange = function(s)
         t.text = s
         MakeRedraw()
@@ -1090,6 +1117,8 @@ end
 
 OpenTool = function(t)
     if not make.look then return end
+    if make.mode then SetMode(nil) end
+    picker.tool = t.key
     local rows, input
     if t.key == "outfit" then rows = OutfitRows()
     elseif t.key == "people" then rows = PeopleRows()
@@ -1116,9 +1145,28 @@ local function Usable(t) return not t.list or (make.options[t.list] and #make.op
 
 local function BuildCreate(f)
     make.options = API.Options()
+    -- A tap on the picture while a sticker waits: it goes right there
+    -- (x, y in % of the picture). True when one was placed.
+    function make.Place(x, y)
+        if not (make.placing and make.look) then return false end
+        local stickers = make.look.stickers or {}
+        make.look.stickers = stickers
+        if #stickers >= (make.options.maxStickers or 8) then return false end
+        table.insert(stickers, { key = make.placing, x = x, y = y, s = 22, r = 0 })
+        make.pic.stickerSelected = #stickers
+        make.placing = nil
+        ShowMode()
+        MakeRedraw()
+        return true
+    end
     make.pic = API.NewPicture(f, EDIT_W, EDIT_H, {
         interactive = true,
-        onChange = function(look) make.look = look end, -- (turned or zoomed by hand)
+        onChange = function(look) make.look = look end, -- (turned, zoomed, a sticker or the text moved)
+        -- Wowstagram's picture: with "sticker", a tap places (place) and a drag
+        -- moves stickers, the wheel sizes them (Shift turns); with "text", a
+        -- drag moves the text. Otherwise a drag turns you.
+        mode = function() return make.mode end,
+        place = function(x, y) return make.Place(x, y) end,
     })
     make.pic:SetPoint("TOP", 0, -2)
     -- Our controls go on the picture's top layer (above the 3D model).
@@ -1145,6 +1193,21 @@ local function BuildCreate(f)
     hint:SetPoint("BOTTOM", 0, 4)
     hint:SetJustifyH("CENTER")
     hint:SetText("Drag: turn  \194\183  Wheel: zoom")
+    make.hint = hint
+
+    -- Sticker / text mode: a banner along the bottom with Done.
+    make.banner = CreateFrame("Frame", nil, layer)
+    make.banner:SetPoint("BOTTOMLEFT", 34, 2)
+    make.banner:SetPoint("BOTTOMRIGHT", -34, 2)
+    make.banner:SetHeight(28)
+    Rounded(make.banner, { 0, 0, 0 }, 6):SetColor({ 0, 0, 0 }, 0.7)
+    make.banner.fs = Text(make.banner, 7, C.text, "")
+    make.banner.fs:SetPoint("TOP", 0, -3)
+    make.banner.fs:SetWidth(EDIT_W - 76)
+    make.banner.fs:SetJustifyH("CENTER")
+    local doneMode = Flat(make.banner, "Done", 36, 11, "link", function() SetMode(nil) end)
+    doneMode:SetPoint("BOTTOM", 0, 2)
+    make.banner:Hide()
     make.wait = Text(layer, 8, C.dim)
     make.wait:SetPoint("CENTER")
     make.wait:SetText("Getting your outfit...")
@@ -1254,6 +1317,7 @@ end
 -- now, as you are. Coming back from Share keeps what you did.
 local function StartCreate()
     make.look, make.guild, make.stash = nil, false, {}
+    SetMode(nil)
     make.caption:SetText("")
     make.wait:Show()
     picker.frame:Hide()
@@ -1450,7 +1514,10 @@ App._test = {
         local f = row and row:GetScript("OnClick")
         if f then f(row) end
     end,
-    look = function() return make.look end, pickerShown = function() return picker.frame:IsShown() end,
+    look = function() return make.look end,
+    mode = function() return make.mode, make.placing end,
+    Place = function(x, y) return make.Place(x, y) end,
+    pickerShown = function() return picker.frame:IsShown() end,
     picShown = function() return make.pic:IsShown() end,
     SetCaption = function(t) make.caption:SetText(t) end,
     feedRows = function()
