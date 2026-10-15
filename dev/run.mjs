@@ -822,14 +822,7 @@ if (!WG_FILES) {
     check(#WowstagramAPI.Feed() == 0, "an empty feed to start")
   `);
   // Create: you as you are now, then Share.
-  await W1.run(`
-    -- (the + button)
-    local bar = WGPAGE._children[1]
-    local plus
-    for _, c in ipairs(bar._children or {}) do if c.fs and c.fs:GetText() == "+" then plus = c end end
-    check(plus ~= nil, "the + button is there")
-    plus._scripts.OnClick(plus)
-  `);
+  await W1.run(`PhoneWowstagramApp._test.OpenCreate()`);
   await Tick(0.5, 6);
   await W1.run(`
     -- Find the Share button and a caption box on the create page.
@@ -841,14 +834,13 @@ if (!WG_FILES) {
         if hit then return hit end
       end
     end
-    local share = Find(WGPAGE, function(f) return f.fs and f.fs.GetText and f.fs:GetText() == "Share" and f:IsShown() end)
-    check(share and share:IsEnabled(), "Share is usable once your outfit is read")
-    local caption = Find(WGPAGE, function(f) return f._kind == "EditBox" and f:IsShown() and f._points and f._points.TOPLEFT and f._points.TOPLEFT[2] == 10 end)
-    if caption then caption:SetText("From my phone #hearthphone") end
-    share._scripts.OnClick(share)
+    local T = PhoneWowstagramApp._test
+    check(T.shareUsable(), "Share is usable once your outfit is read")
+    T.SetCaption("From my phone #hearthphone")
+    T.Share()
     local feed = WowstagramAPI.Feed()
     check(#feed == 1 and feed[1].author == WowstagramAPI.Me(), "the picture is posted as me")
-    check(caption ~= nil and feed[1].caption == "From my phone #hearthphone", "with the caption")
+    check(feed[1] and feed[1].caption == "From my phone #hearthphone", "with the caption")
   `);
   await Tick(1, 4);
   await W2.run(`
@@ -876,19 +868,9 @@ if (!WG_FILES) {
         if hit then return hit end
       end
     end
-    local view = Find(WGPAGE, function(f) return f._kind == "ScrollFrame" and f:IsShown() end)
+    local view = PhoneWowstagramApp._test.feedView()
     check(view ~= nil, "the feed is a scroll frame")
-    local function Rows()
-      local n, first = 0, nil
-      for _, row in ipairs(view._scrollChild and view._scrollChild._children or {}) do
-        if row:IsShown() and row.card and row.card.post then
-          n = n + 1
-          first = first or row.card.post
-        end
-      end
-      return n
-    end
-    local before = Rows()
+    local before = PhoneWowstagramApp._test.feedRows()
     check(before >= 1 and before <= 3, "only the rows in view are filled: " .. before)
     -- Scroll down with the wheel and let it glide.
     view._scripts.OnMouseWheel(view, -1)

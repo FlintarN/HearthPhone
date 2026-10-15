@@ -1,10 +1,12 @@
--- PhoneWowstagram - Wowstagram as a phone app.
+-- PhoneWowstagram - Wowstagram as a phone app, in Wowstagram's own look
+-- (Instagram on a phone: black, the script logo, heart / comment / bookmark
+-- icons, round avatars, a bottom bar).
 -- Only there when the Wowstagram addon is installed: it uses WowstagramAPI
 -- (Wowstagram's Core\API.lua) for everything (posts, likes, comments, the
--- network, the 3D pictures and the scrolling list) and only draws the pages
--- here, at phone size. Nothing is stored by HearthPhone.
+-- network, the 3D pictures and the scrolling list) and Wowstagram's art from
+-- its folder. HearthPhone stores nothing.
 --
--- Pages: feed (Home / Guild / Following), post (one picture), comments,
+-- Pages: feed (For you / Guild / Following), post (one picture), comments,
 -- person (a profile with a picture grid), create.
 local _, ns = ...
 
@@ -17,14 +19,26 @@ local parent, built, visible
 
 -- Sizes (the app page is about 189 x 274)
 local W = 181                -- content width
-local BAR_H = 18             -- title bar
+local TOP_H = 20             -- logo bar
+local NAV_H = 22             -- bottom bar
 local TABS_H = 16            -- feed tabs
 local PIC_W, PIC_H = 176, 220 -- a picture in the feed (4:5, like Wowstagram)
-local CARD_H = 16 + PIC_H + 4 + 14 + 24 + 10
-local GRID_COLS, GRID_GAP = 3, 3
+local HEAD_ROW = 22          -- avatar + name above a picture
+local CARD_H = HEAD_ROW + PIC_H + 20 + 12 + 24 + 12 + 10
+local GRID_COLS, GRID_GAP = 3, 2
 local GRID_W = math.floor((W - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS)
 local GRID_H = math.floor(GRID_W * 5 / 4)
 local MAKE_W, MAKE_H = 112, 140
+
+-- Wowstagram's look (its UI\Widgets.lua palette and art)
+local ART = "Interface\\AddOns\\Wowstagram\\Art\\"
+local C = {
+    bg = { 0, 0, 0 }, surface = { 0.07, 0.07, 0.07 }, raised = { 0.15, 0.15, 0.15 }, line = { 0.15, 0.15, 0.15 },
+    text = { 0.96, 0.96, 0.96 }, dim = { 0.66, 0.66, 0.66 }, faint = { 0.45, 0.45, 0.45 },
+    blue = { 0, 0.58, 0.96 }, red = { 1, 0.19, 0.25 },
+}
+local LOGO_FONT = "Fonts\\MORPHEUS.TTF"
+local CLASS_ICONS = "Interface\\TargetingFrame\\UI-Classes-Circles"
 
 -- Is Wowstagram there, with the API version we speak?
 function App.Available()
@@ -33,70 +47,182 @@ function App.Available()
 end
 
 ---------------------------------------------------------------------------
--- Small widgets in HearthPhone's style
+-- A small kit in Wowstagram's style
 ---------------------------------------------------------------------------
-local function Font(fs, size, flags)
+local function Hex(c)
+    return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255)
+end
+
+local function Text(parentFrame, size, color, flags, face)
+    local fs = parentFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     local f = fs:GetFont()
-    if f then fs:SetFont(f, size, flags or "") end
+    fs:SetFont(face or f or "Fonts\\FRIZQT__.TTF", size, flags or "")
+    color = color or C.text
+    fs:SetTextColor(color[1], color[2], color[3], 1)
+    fs:SetJustifyH("LEFT")
     return fs
 end
 
-local function Text(parentFrame, size, flags)
-    return Font(parentFrame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"), size, flags)
+local function Fill(frame, color, layer)
+    local t = frame:CreateTexture(nil, layer or "BACKGROUND")
+    t:SetAllPoints()
+    t:SetColorTexture(color[1], color[2], color[3], 1)
+    return t
 end
 
--- A flat button. color: { r, g, b } of its background.
-local function Button(parentFrame, label, w, h, color, onClick)
+local function Line(parentFrame)
+    local t = parentFrame:CreateTexture(nil, "ARTWORK")
+    t:SetHeight(1)
+    t:SetColorTexture(C.line[1], C.line[2], C.line[3], 1)
+    return t
+end
+
+-- Nine-slice rounded box from Wowstagram's Art\Round.
+local function Rounded(frame, color, r)
+    r = r or 6
+    local q = 0.25
+    local parts = {}
+    local function Part(l, rt, t, b, p1, x1, y1, p2, x2, y2, w, h)
+        local x = frame:CreateTexture(nil, "BACKGROUND")
+        x:SetTexture(ART .. "Round")
+        x:SetTexCoord(l, rt, t, b)
+        x:SetPoint(p1, frame, p1, x1, y1)
+        if p2 then x:SetPoint(p2, frame, p2, x2, y2) end
+        if w then x:SetWidth(w) end
+        if h then x:SetHeight(h) end
+        parts[#parts + 1] = x
+    end
+    Part(0, q, 0, q, "TOPLEFT", 0, 0, nil, 0, 0, r, r)
+    Part(1 - q, 1, 0, q, "TOPRIGHT", 0, 0, nil, 0, 0, r, r)
+    Part(0, q, 1 - q, 1, "BOTTOMLEFT", 0, 0, nil, 0, 0, r, r)
+    Part(1 - q, 1, 1 - q, 1, "BOTTOMRIGHT", 0, 0, nil, 0, 0, r, r)
+    Part(q, 1 - q, 0, q, "TOPLEFT", r, 0, "TOPRIGHT", -r, 0, nil, r)
+    Part(q, 1 - q, 1 - q, 1, "BOTTOMLEFT", r, 0, "BOTTOMRIGHT", -r, 0, nil, r)
+    Part(0, q, q, 1 - q, "TOPLEFT", 0, -r, "BOTTOMLEFT", 0, r, r, nil)
+    Part(1 - q, 1, q, 1 - q, "TOPRIGHT", 0, -r, "BOTTOMRIGHT", 0, r, r, nil)
+    Part(q, 1 - q, q, 1 - q, "TOPLEFT", r, -r, "BOTTOMRIGHT", -r, r)
+    local shape = {}
+    function shape:SetColor(c, a) for _, p in ipairs(parts) do p:SetVertexColor(c[1], c[2], c[3], a or 1) end end
+    shape:SetColor(color)
+    return shape
+end
+
+-- An icon button (Wowstagram's Art\<icon>), a little transparent on hover.
+local function Glyph(parentFrame, icon, size, onClick, color)
+    local b = CreateFrame("Button", nil, parentFrame)
+    b:SetSize(size + 4, size + 4)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(size, size)
+    b.icon:SetPoint("CENTER")
+    function b:SetIcon(name, c)
+        self.icon:SetTexture(ART .. name)
+        c = c or C.text
+        self.icon:SetVertexColor(c[1], c[2], c[3], 1)
+    end
+    b:SetIcon(icon, color)
+    b:SetScript("OnEnter", function(self) self.icon:SetAlpha(0.65) end)
+    b:SetScript("OnLeave", function(self) self.icon:SetAlpha(1) end)
+    if onClick then b:SetScript("OnClick", onClick) end
+    -- A quick pop (a like).
+    function b:Bounce()
+        local k = 0
+        self:SetScript("OnUpdate", function(s, elapsed)
+            k = k + elapsed / 0.3
+            if k >= 1 then
+                s.icon:SetSize(size, size)
+                s:SetScript("OnUpdate", nil)
+                return
+            end
+            local z = size * (1 + 0.35 * math.sin(k * math.pi))
+            s.icon:SetSize(z, z)
+        end)
+    end
+    return b
+end
+
+-- A rounded button: "primary" (blue), "secondary" (grey), "link" (blue text).
+local function Flat(parentFrame, label, w, h, style, onClick)
     local b = CreateFrame("Button", nil, parentFrame)
     b:SetSize(w, h)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetAllPoints()
-    b.fs = Text(b, 8, "OUTLINE")
+    b.shape = Rounded(b, C.blue, 5)
+    b.fs = Text(b, 8, C.text, "")
     b.fs:SetPoint("CENTER")
-    b.color = color or { 0.25, 0.27, 0.33 }
+    b.fs:SetJustifyH("CENTER")
+    function b:SetStyle(st)
+        self.style = st
+        if st == "link" then
+            self.shape:SetColor(C.bg, 0)
+            self.fs:SetTextColor(C.blue[1], C.blue[2], C.blue[3], 1)
+        else
+            self.shape:SetColor(st == "primary" and C.blue or C.raised)
+            self.fs:SetTextColor(1, 1, 1, 1)
+        end
+    end
     function b:SetLabel(t) self.fs:SetText(t) end
     -- Greyed out when it can't be used (never hidden).
     function b:SetUsable(on)
         self:SetEnabled(on)
-        local c = self.color
-        self.bg:SetColorTexture(c[1], c[2], c[3], on and 0.85 or 0.3)
-        self.fs:SetAlpha(on and 1 or 0.4)
+        self:SetAlpha(on and 1 or 0.4)
     end
-    b:SetUsable(true)
+    b:SetStyle(style or "primary")
     b:SetLabel(label or "")
     if onClick then b:SetScript("OnClick", onClick) end
     return b
 end
 
--- A switch like the Settings app's: track, knob, label.
-local function Switch(parentFrame, label, onClick)
-    local sw = CreateFrame("Button", nil, parentFrame)
-    sw:SetSize(80, 14)
-    sw.track = sw:CreateTexture(nil, "BACKGROUND")
-    sw.track:SetSize(22, 12)
-    sw.track:SetPoint("LEFT")
-    sw.knob = sw:CreateTexture(nil, "ARTWORK")
-    sw.knob:SetSize(10, 10)
-    sw.fs = Text(sw, 8, "OUTLINE")
-    sw.fs:SetPoint("LEFT", sw.track, "RIGHT", 4, 0)
-    sw.fs:SetText(label)
-    function sw:Set(on, usable)
-        self:SetEnabled(usable)
-        local a = usable and 1 or 0.4
-        self.knob:ClearAllPoints()
-        if on then
-            self.track:SetColorTexture(0.2, 0.5, 0.3, a)
-            self.knob:SetColorTexture(0.3, 0.8, 0.4, a)
-            self.knob:SetPoint("RIGHT", self.track, "RIGHT", -1, 0)
+-- A round avatar: the class icon in a circle; your own portrait for you.
+local function Avatar(parentFrame, size)
+    local f = CreateFrame("Button", nil, parentFrame)
+    f:SetSize(size, size)
+    f.back = f:CreateTexture(nil, "BORDER")
+    f.back:SetAllPoints()
+    f.back:SetTexture(ART .. "Circle")
+    f.back:SetVertexColor(C.raised[1], C.raised[2], C.raised[3], 1)
+    f.class = f:CreateTexture(nil, "ARTWORK")
+    f.class:SetPoint("TOPLEFT", 1, -1)
+    f.class:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.face = f:CreateTexture(nil, "OVERLAY")
+    f.face:SetPoint("TOPLEFT", 1, -1)
+    f.face:SetPoint("BOTTOMRIGHT", -1, 1)
+    function f:SetPlayer(id, class)
+        local coords = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+        if coords then
+            self.class:SetTexture(CLASS_ICONS)
+            self.class:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
         else
-            self.track:SetColorTexture(0.25, 0.28, 0.35, a)
-            self.knob:SetColorTexture(0.5, 0.52, 0.58, a)
-            self.knob:SetPoint("LEFT", self.track, "LEFT", 1, 0)
+            self.class:SetTexture(ART .. "User")
+            self.class:SetTexCoord(0, 1, 0, 1)
         end
-        if usable then self.fs:SetTextColor(0.8, 0.83, 0.9) else self.fs:SetTextColor(0.4, 0.4, 0.42) end
+        if id == API.Me() and SetPortraitTexture then
+            SetPortraitTexture(self.face, "player")
+            self.face:Show()
+        else
+            self.face:Hide()
+        end
     end
-    sw:SetScript("OnClick", onClick)
-    return sw
+    return f
+end
+
+-- A rounded text box with grey hint text while empty.
+local function Input(parentFrame, w, h, hint, maxLetters, onEnter)
+    local box = CreateFrame("EditBox", nil, parentFrame)
+    box:SetSize(w, h)
+    box:SetAutoFocus(false)
+    box:SetFont("Fonts\\FRIZQT__.TTF", 8, "")
+    box:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
+    box:SetTextInsets(6, 6, 0, 0)
+    box:SetMaxLetters(maxLetters or 200)
+    box.shape = Rounded(box, C.raised, 6)
+    box.hint = Text(box, 8, C.faint)
+    box.hint:SetPoint("LEFT", 6, 0)
+    box.hint:SetText(hint or "")
+    local function Hint() box.hint:SetShown((box:GetText() or "") == "" and not box:HasFocus()) end
+    box:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(s) if onEnter then onEnter(s:GetText() or "") end end)
+    box:SetScript("OnEditFocusGained", function() box.hint:Hide() end)
+    box:SetScript("OnEditFocusLost", Hint)
+    box:SetScript("OnTextChanged", Hint)
+    return box
 end
 
 local function Name(id, class)
@@ -107,9 +233,9 @@ local function Plain(text)
     return (tostring(text or ""):gsub("|", "||"))
 end
 
-local function LikesLine(post)
-    local n = API.Likes(post)
-    return n == 1 and "1 like" or (n .. " likes")
+-- "Name" in white bold, as Instagram writes the author before a caption.
+local function Bold(id)
+    return "|cffffffff" .. API.Display(id) .. "|r"
 end
 
 ---------------------------------------------------------------------------
@@ -118,14 +244,13 @@ end
 local pages = {}        -- name -> frame
 local current = "feed"
 local stack = {}
-local titleFs, backBtn, createBtn, meBtn
+local logoFs, titleFs, backBtn, navBtns
 local Refresh           -- forward: redraw the page that's showing
 
 local function Show(name, push)
     if push and current ~= name then table.insert(stack, current) end
     current = name
     for key, frame in pairs(pages) do frame:SetShown(key == name) end
-    backBtn:SetShown(#stack > 0)
     Refresh(true)
 end
 
@@ -134,10 +259,19 @@ local function Back()
     Show(prev or "feed", false)
 end
 
+-- The top bar: the logo on the feed, a back chevron and a title inside.
+local function TopBar(title)
+    local inner = current ~= "feed"
+    logoFs:SetShown(not inner)
+    titleFs:SetShown(inner)
+    backBtn:SetShown(inner and #stack > 0)
+    titleFs:SetText(title or "")
+end
+
 ---------------------------------------------------------------------------
--- A post card (feed and the single-post page): name, picture, likes,
--- caption. The picture sits 16 below the card's top (pic.rowY, for the
--- scroller's cropping).
+-- A post card (feed and the single-post page), as Wowstagram's Home:
+-- avatar + name · time, the picture, heart / comment / bookmark, likes,
+-- "name caption", "View all n comments".
 ---------------------------------------------------------------------------
 local OpenComments, OpenPerson -- forward
 
@@ -146,10 +280,13 @@ local function Card(row)
     card:SetPoint("TOPLEFT", 2, 0)
     card:SetSize(PIC_W, CARD_H)
 
+    card.face = Avatar(card, 16)
+    card.face:SetPoint("TOPLEFT", 0, -3)
+    card.face:SetScript("OnClick", function() if card.post then OpenPerson(card.post.author) end end)
     card.name = CreateFrame("Button", nil, card)
-    card.name:SetPoint("TOPLEFT", 0, -1)
-    card.name:SetSize(PIC_W, 14)
-    card.name.fs = Text(card.name, 9, "OUTLINE")
+    card.name:SetPoint("LEFT", card.face, "RIGHT", 5, 0)
+    card.name:SetSize(PIC_W - 26, 14)
+    card.name.fs = Text(card.name, 9, C.text, "")
     card.name.fs:SetPoint("LEFT")
     card.name.fs:SetWordWrap(false)
     card.name:SetScript("OnClick", function() if card.post then OpenPerson(card.post.author) end end)
@@ -164,8 +301,8 @@ local function Card(row)
             if now - lastClick < 0.35 then
                 lastClick = 0
                 card.opening = nil
-                API.Like(post.id, true)
-                card:ShowLikes()
+                if not API.Liked(post) then API.Like(post.id, true) end
+                card:ShowLikes(true)
                 return
             end
             lastClick = now
@@ -176,50 +313,72 @@ local function Card(row)
             end)
         end,
     })
-    card.pic:SetPoint("TOPLEFT", 0, -16)
-    card.pic.rowY = 16
+    card.pic:SetPoint("TOPLEFT", 0, -HEAD_ROW)
+    card.pic.rowY = HEAD_ROW
 
-    card.like = Button(card, "Like", 50, 14, { 0.25, 0.27, 0.33 }, function()
+    card.heart = Glyph(card, "HeartOutline", 14, function()
         local post = card.post
         if post then
-            API.Like(post.id, not API.Liked(post))
-            card:ShowLikes()
+            local on = not API.Liked(post)
+            API.Like(post.id, on)
+            card:ShowLikes(on)
         end
     end)
-    card.like:SetPoint("TOPLEFT", card.pic, "BOTTOMLEFT", 0, -4)
-    card.comments = Button(card, "", 70, 14, { 0.22, 0.3, 0.45 }, function()
-        if card.post then OpenComments(card.post.id) end
+    card.heart:SetPoint("TOPLEFT", card.pic, "BOTTOMLEFT", -2, -2)
+    card.bubble = Glyph(card, "Bubble", 13, function() if card.post then OpenComments(card.post.id) end end)
+    card.bubble:SetPoint("LEFT", card.heart, "RIGHT", 4, 0)
+    card.save = Glyph(card, "Bookmark", 13, function()
+        if card.post then
+            API.Save(card.post.id, not API.Saved(card.post.id))
+            card:ShowSaved()
+        end
     end)
-    card.comments:SetPoint("LEFT", card.like, "RIGHT", 4, 0)
+    card.save:SetPoint("TOPRIGHT", card.pic, "BOTTOMRIGHT", 2, -2)
 
-    card.caption = Text(card, 9)
-    card.caption:SetPoint("TOPLEFT", card.like, "BOTTOMLEFT", 0, -3)
+    card.likes = Text(card, 8, C.text, "")
+    card.likes:SetPoint("TOPLEFT", card.pic, "BOTTOMLEFT", 0, -21)
+
+    card.caption = Text(card, 8, C.text)
+    card.caption:SetPoint("TOPLEFT", card.likes, "BOTTOMLEFT", 0, -2)
     card.caption:SetWidth(PIC_W)
-    card.caption:SetHeight(24)
-    card.caption:SetJustifyH("LEFT")
+    card.caption:SetHeight(22)
     card.caption:SetJustifyV("TOP")
     card.caption:SetWordWrap(true)
-    card.caption:SetTextColor(0.85, 0.85, 0.88)
 
-    function card:ShowLikes()
+    card.more = CreateFrame("Button", nil, card)
+    card.more:SetSize(PIC_W, 11)
+    card.more:SetPoint("TOPLEFT", card.caption, "BOTTOMLEFT", 0, -1)
+    card.more.fs = Text(card.more, 8, C.dim)
+    card.more.fs:SetPoint("LEFT")
+    card.more:SetScript("OnClick", function() if card.post then OpenComments(card.post.id) end end)
+
+    function card:ShowLikes(bounce)
         local post = self.post
         if not post then return end
         local liked = API.Liked(post)
-        self.like:SetLabel((liked and "|cffffffffLiked|r " or "|cffbbbbbbLike|r ") .. API.Likes(post))
-        self.like.color = liked and { 0.65, 0.2, 0.3 } or { 0.25, 0.27, 0.33 }
-        self.like:SetUsable(true)
+        self.heart:SetIcon(liked and "Heart" or "HeartOutline", liked and C.red or C.text)
+        if bounce and liked then self.heart:Bounce() end
+        local n = API.Likes(post)
+        self.likes:SetText(n == 0 and "" or n == 1 and "1 like" or (n .. " likes"))
+    end
+
+    function card:ShowSaved()
+        local saved = self.post and API.Saved(self.post.id)
+        self.save:SetIcon(saved and "BookmarkFill" or "Bookmark")
     end
 
     function card:SetPost(post)
         local changed = self.post ~= post or self.lookString ~= post.look
         self.post, self.lookString = post, post.look
-        self.name.fs:SetText(Name(post.author, post.class) .. "|cff888888  " .. ns.Ago(post.t)
-            .. (post.share == "guild" and "  guild only" or "") .. "|r")
+        self.face:SetPlayer(post.author, post.class)
+        self.name.fs:SetText(Bold(post.author) .. Hex(C.dim) .. "  \194\183  " .. ns.Ago(post.t)
+            .. (post.share == "guild" and "  \194\183  guild" or "") .. "|r")
         self:ShowLikes()
-        local n = #API.Comments(post)
-        self.comments:SetLabel(n == 0 and "Comment" or n == 1 and "1 comment" or (n .. " comments"))
+        self:ShowSaved()
         local cap = post.caption or ""
-        self.caption:SetText(cap ~= "" and (Name(post.author, post.class) .. " " .. Plain(cap)) or "")
+        self.caption:SetText(cap ~= "" and (Bold(post.author) .. " " .. Plain(cap)) or "")
+        local n = #API.Comments(post)
+        self.more.fs:SetText(n == 0 and "Add a comment..." or n == 1 and "View 1 comment" or ("View all " .. n .. " comments"))
         if changed then self.pic:SetLook(post.look, post.author) end
         self:Show()
     end
@@ -230,7 +389,7 @@ local function Card(row)
 end
 
 ---------------------------------------------------------------------------
--- Feed
+-- Feed: For you / Guild / Following, a scrolling column of posts
 ---------------------------------------------------------------------------
 local feed = { filter = "all", list = {} }
 
@@ -241,22 +400,35 @@ local function FeedList()
 end
 
 local function BuildFeed(f)
+    -- Tabs: text, the chosen one white and underlined (as Wowstagram's).
     feed.tabs = {}
-    local x = 2
-    for _, t in ipairs({ { "all", "Home", 40 }, { "guild", "Guild", 40 }, { "following", "Following", 56 } }) do
+    local tabW = W / 3
+    for i, t in ipairs({ { "all", "For you" }, { "guild", "Guild" }, { "following", "Following" } }) do
         local key = t[1]
-        local b = Button(f, t[2], t[3], TABS_H - 2, { 0.2, 0.35, 0.6 }, function()
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(tabW, TABS_H)
+        b:SetPoint("TOPLEFT", (i - 1) * tabW, 0)
+        b.fs = Text(b, 8, C.dim, "")
+        b.fs:SetPoint("CENTER")
+        b.fs:SetText(t[2])
+        b.under = b:CreateTexture(nil, "ARTWORK")
+        b.under:SetHeight(1)
+        b.under:SetPoint("BOTTOMLEFT", 8, 0)
+        b.under:SetPoint("BOTTOMRIGHT", -8, 0)
+        b.under:SetColorTexture(C.text[1], C.text[2], C.text[3], 1)
+        b:SetScript("OnClick", function()
             feed.filter = key
             feed.scroll:Top()
             Refresh(true)
         end)
-        b:SetPoint("TOPLEFT", x, -1)
-        x = x + t[3] + 3
         feed.tabs[key] = b
     end
+    local line = Line(f)
+    line:SetPoint("TOPLEFT", 0, -TABS_H)
+    line:SetPoint("TOPRIGHT", 0, -TABS_H)
 
     local wall = CreateFrame("Frame", nil, f)
-    wall:SetPoint("TOPLEFT", 0, -TABS_H)
+    wall:SetPoint("TOPLEFT", 0, -(TABS_H + 2))
     wall:SetPoint("BOTTOMRIGHT")
     feed.scroll = API.NewScroller(wall, {
         rowH = CARD_H, bottom = 10,
@@ -268,25 +440,28 @@ local function BuildFeed(f)
         end,
     })
 
-    feed.empty = Text(f, 9)
+    feed.empty = Text(f, 9, C.dim)
     feed.empty:SetPoint("TOP", 0, -70)
     feed.empty:SetWidth(W - 20)
     feed.empty:SetJustifyH("CENTER")
-    feed.empty:SetTextColor(0.55, 0.57, 0.63)
 end
 
 local function RefreshFeed(fresh)
-    feed.list = FeedList()
     local hasGuild = API.HasGuild()
-    if feed.filter == "guild" and not hasGuild then feed.filter = "all"; feed.list = FeedList() end
+    if feed.filter == "guild" and not hasGuild then feed.filter = "all" end
+    feed.list = FeedList()
     for key, b in pairs(feed.tabs) do
-        b.color = key == feed.filter and { 0.2, 0.35, 0.6 } or { 0.2, 0.22, 0.28 }
-        b:SetUsable(key ~= "guild" or hasGuild)
+        local on = key == feed.filter
+        local usable = key ~= "guild" or hasGuild
+        b:SetEnabled(usable)
+        local c = on and C.text or (usable and C.dim or C.faint)
+        b.fs:SetTextColor(c[1], c[2], c[3], usable and 1 or 0.5)
+        b.under:SetShown(on)
     end
     if #feed.list == 0 then
         local what = feed.filter == "guild" and "No pictures from your guild yet."
-            or feed.filter == "following" and "Nobody you follow has posted yet.\nTap a name to see their profile and follow them."
-            or "No pictures yet.\nTap + to take your first one."
+            or feed.filter == "following" and "Nobody you follow has posted yet.\nTap a name to follow them."
+            or "No pictures yet.\nTap + below to take your first one."
         if not API.NetworkOn() then what = what .. "\n\nSharing is off in Wowstagram's settings." end
         feed.empty:SetText(what)
         feed.empty:Show()
@@ -335,25 +510,27 @@ end
 local comments = { id = nil, rows = {} }
 
 local function BuildComments(f)
-    local head = Text(f, 9)
-    head:SetPoint("TOPLEFT", 4, -4)
-    head:SetWidth(W - 4)
-    head:SetJustifyH("LEFT")
+    comments.face = Avatar(f, 16)
+    comments.face:SetPoint("TOPLEFT", 4, -4)
+    local head = Text(f, 8, C.text)
+    head:SetPoint("TOPLEFT", 24, -4)
+    head:SetWidth(W - 24)
     head:SetWordWrap(true)
     comments.head = head
 
-    comments.del = Button(f, "Delete post", 62, 14, { 0.55, 0.2, 0.2 }, function()
+    comments.del = Flat(f, "Delete", 46, 14, "secondary", function()
         if comments.id then
             API.Delete(comments.id)
             Back()
         end
     end)
-    comments.edit = Button(f, "Edit in Wowstagram", 100, 14, { 0.25, 0.32, 0.45 }, function()
+    comments.del.fs:SetTextColor(C.red[1], C.red[2], C.red[3], 1)
+    comments.edit = Flat(f, "Edit in Wowstagram", 92, 14, "secondary", function()
         if comments.id then API.Open("post", comments.id) end
     end)
+    comments.line = Line(f)
 
     local scroll = CreateFrame("ScrollFrame", nil, f)
-    scroll:SetPoint("BOTTOMRIGHT", 0, 24)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(W, 1)
     scroll:SetScrollChild(content)
@@ -364,41 +541,35 @@ local function BuildComments(f)
     end)
     comments.scroll, comments.content = scroll, content
 
-    local input = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    input:SetHeight(18)
-    input:SetPoint("BOTTOMLEFT", 6, 3)
-    input:SetPoint("BOTTOMRIGHT", -36, 3)
-    input:SetAutoFocus(false)
-    Font(input, 8)
-    input:SetMaxLetters(200)
-    local function Send()
-        local text = input:GetText() or ""
-        if comments.id and strtrim(text) ~= "" then
+    local function Send(text)
+        if comments.id and strtrim(text or "") ~= "" then
             API.Comment(comments.id, text)
-            input:SetText("")
-            input:ClearFocus()
+            comments.input:SetText("")
+            comments.input:ClearFocus()
             Refresh(false)
         end
     end
-    input:SetScript("OnEnterPressed", Send)
-    input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local send = Button(f, "Send", 30, 18, { 0.2, 0.4, 0.7 }, Send)
-    send:SetPoint("BOTTOMRIGHT", -3, 3)
+    comments.me = Avatar(f, 16)
+    comments.me:SetPoint("BOTTOMLEFT", 4, 4)
+    local input = Input(f, W - 54, 18, "Add a comment...", 200, Send)
+    input:SetPoint("LEFT", comments.me, "RIGHT", 4, 0)
     comments.input = input
+    local post = Flat(f, "Post", 26, 18, "link", function() Send(input:GetText()) end)
+    post:SetPoint("LEFT", input, "RIGHT", 2, 0)
 end
 
 local function CommentRow(i)
     local row = comments.rows[i]
     if row then return row end
     row = CreateFrame("Frame", nil, comments.content)
-    row.fs = Text(row, 8)
-    row.fs:SetPoint("TOPLEFT", 4, -2)
-    row.fs:SetWidth(W - 26)
-    row.fs:SetJustifyH("LEFT")
+    row.face = Avatar(row, 14)
+    row.face:SetPoint("TOPLEFT", 4, -2)
+    row.fs = Text(row, 8, C.text)
+    row.fs:SetPoint("TOPLEFT", 22, -2)
+    row.fs:SetWidth(W - 40)
     row.fs:SetWordWrap(true)
-    row.fs:SetTextColor(0.85, 0.85, 0.88)
-    row.del = Button(row, "x", 14, 12, { 0.55, 0.2, 0.2 })
-    row.del:SetPoint("TOPRIGHT", -2, -2)
+    row.del = Glyph(row, "Close", 8, nil, C.faint)
+    row.del:SetPoint("TOPRIGHT", -2, 0)
     comments.rows[i] = row
     return row
 end
@@ -409,23 +580,29 @@ local function RefreshComments(fresh)
         if current == "comments" then Back() end
         return
     end
+    comments.face:SetPlayer(post.author, post.class)
+    comments.me:SetPlayer(API.Me(), select(2, UnitClass("player")))
     local cap = post.caption or ""
-    comments.head:SetText(Name(post.author, post.class) .. (cap ~= "" and (" " .. Plain(cap)) or "")
-        .. "\n|cff888888" .. ns.Ago(post.t) .. "  " .. LikesLine(post) .. "|r")
-    local y = (comments.head:GetStringHeight() or 24) + 8
+    local likes = API.Likes(post)
+    comments.head:SetText(Bold(post.author) .. (cap ~= "" and (" " .. Plain(cap)) or "")
+        .. "\n" .. Hex(C.dim) .. ns.Ago(post.t) .. (likes > 0 and ("  \194\183  " .. likes .. (likes == 1 and " like" or " likes")) or "") .. "|r")
+    local y = math.max(20, (comments.head:GetStringHeight() or 20) + 6)
     local mine = API.IsMine(post)
     comments.del:SetShown(mine)
     comments.edit:SetShown(mine)
     if mine then
         comments.del:ClearAllPoints()
-        comments.del:SetPoint("TOPLEFT", 4, -y)
+        comments.del:SetPoint("TOPLEFT", 24, -y)
         comments.edit:ClearAllPoints()
         comments.edit:SetPoint("LEFT", comments.del, "RIGHT", 4, 0)
         y = y + 18
     end
+    comments.line:ClearAllPoints()
+    comments.line:SetPoint("TOPLEFT", 0, -y)
+    comments.line:SetPoint("TOPRIGHT", 0, -y)
     comments.scroll:ClearAllPoints()
-    comments.scroll:SetPoint("TOPLEFT", 0, -y)
-    comments.scroll:SetPoint("BOTTOMRIGHT", 0, 24)
+    comments.scroll:SetPoint("TOPLEFT", 0, -(y + 3))
+    comments.scroll:SetPoint("BOTTOMRIGHT", 0, 26)
 
     local list = API.Comments(post)
     local me = API.Me()
@@ -435,8 +612,9 @@ local function RefreshComments(fresh)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -cy)
         row:SetWidth(W)
-        row.fs:SetText(Name(c.author, c.class) .. " " .. Plain(c.text) .. "  |cff777777" .. ns.Ago(c.t) .. "|r")
-        local h = (row.fs:GetStringHeight() or 12) + 6
+        row.face:SetPlayer(c.author, c.class)
+        row.fs:SetText(Bold(c.author) .. " " .. Plain(c.text) .. "\n" .. Hex(C.faint) .. ns.Ago(c.t) .. "|r")
+        local h = math.max(18, (row.fs:GetStringHeight() or 12) + 6)
         row:SetHeight(h)
         cy = cy + h
         row.del:SetShown(c.author == me)
@@ -451,12 +629,15 @@ local function RefreshComments(fresh)
     if #list == 0 then
         local row = CommentRow(1)
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 0, 0)
-        row:SetSize(W, 16)
-        row.fs:SetText("|cff777777No comments yet.|r")
+        row:SetPoint("TOPLEFT", 0, -4)
+        row:SetSize(W, 30)
+        row.face:Hide()
+        row.fs:SetText(Hex(C.dim) .. "No comments yet.|r\n" .. Hex(C.faint) .. "Start the conversation.|r")
         row.del:Hide()
         row:Show()
-        cy = 16
+        cy = 34
+    elseif comments.rows[1] then
+        comments.rows[1].face:Show()
     end
     comments.content:SetHeight(math.max(1, cy))
     if fresh then comments.scroll:SetVerticalScroll(0) end
@@ -471,37 +652,37 @@ end
 -- A person: their profile and a grid of their pictures (scrolling)
 ---------------------------------------------------------------------------
 local person = { id = nil, list = {} }
-local HEAD_H = 86
+local HEAD_H = 96
 
 local function BuildPerson(f)
     local head = CreateFrame("Frame", nil, f)
     head:SetSize(W, HEAD_H)
-    head.name = Text(head, 11, "OUTLINE")
-    head.name:SetPoint("TOPLEFT", 4, -4)
-    head.info = Text(head, 8)
-    head.info:SetPoint("TOPLEFT", 4, -20)
-    head.info:SetTextColor(0.65, 0.67, 0.72)
-    head.bio = Text(head, 8)
-    head.bio:SetPoint("TOPLEFT", 4, -33)
-    head.bio:SetWidth(W - 8)
-    head.bio:SetHeight(24)
-    head.bio:SetJustifyH("LEFT")
-    head.bio:SetJustifyV("TOP")
-    head.bio:SetWordWrap(true)
-    head.bio:SetTextColor(0.85, 0.85, 0.88)
-    head.count = Text(head, 8, "OUTLINE")
-    head.count:SetPoint("TOPLEFT", 4, -64)
-    head.follow = Button(head, "Follow", 60, 14, { 0.2, 0.4, 0.7 }, function()
+    head.face = Avatar(head, 40)
+    head.face:SetPoint("TOPLEFT", 6, -6)
+    head.count = Text(head, 10, C.text, "")
+    head.count:SetPoint("TOPLEFT", head.face, "TOPRIGHT", 12, -6)
+    head.countLabel = Text(head, 7, C.dim)
+    head.countLabel:SetPoint("TOPLEFT", head.count, "BOTTOMLEFT", 0, -1)
+    head.info = Text(head, 7, C.dim)
+    head.info:SetPoint("TOPLEFT", head.countLabel, "BOTTOMLEFT", 0, -3)
+    head.info:SetWidth(W - 64)
+    head.info:SetWordWrap(false)
+    head.name = Text(head, 9, C.text, "")
+    head.name:SetPoint("TOPLEFT", 6, -50)
+    head.bio = Text(head, 8, C.text)
+    head.bio:SetPoint("TOPLEFT", 6, -61)
+    head.bio:SetWidth(W - 12)
+    head.bio:SetHeight(12)
+    head.bio:SetWordWrap(false)
+    head.follow = Flat(head, "Follow", W - 12, 14, "primary", function()
         if person.id then
             API.Follow(person.id, not API.Following(person.id))
             Refresh(false)
         end
     end)
-    head.follow:SetPoint("TOPRIGHT", -4, -62)
-    head.edit = Button(head, "Edit in Wowstagram", 100, 14, { 0.25, 0.32, 0.45 }, function()
-        API.Open("profile")
-    end)
-    head.edit:SetPoint("TOPRIGHT", -4, -62)
+    head.follow:SetPoint("TOPLEFT", 6, -76)
+    head.edit = Flat(head, "Edit profile", W - 12, 14, "secondary", function() API.Open("profile") end)
+    head.edit:SetPoint("TOPLEFT", 6, -76)
     person.head = head
 
     person.scroll = API.NewScroller(f, {
@@ -513,7 +694,7 @@ local function BuildPerson(f)
                 local cell = API.NewPicture(row, GRID_W, GRID_H, {
                     onClick = function() if row.cells[k].post then OpenPost(row.cells[k].post.id) end end,
                 })
-                cell:SetPoint("TOPLEFT", 2 + (k - 1) * (GRID_W + GRID_GAP), 0)
+                cell:SetPoint("TOPLEFT", (k - 1) * (GRID_W + GRID_GAP), 0)
                 cell.rowY = 0
                 row.pics[k] = cell
                 row.cells[k] = { pic = cell }
@@ -542,9 +723,12 @@ local function RefreshPerson(fresh)
     local prof = API.Profile(id) or {}
     person.list = API.List(id)
     local head = person.head
-    head.name:SetText(Name(id, prof.class))
+    head.face:SetPlayer(id, prof.class)
+    local n = #person.list
+    head.count:SetText(tostring(n))
+    head.countLabel:SetText(n == 1 and "post" or "posts")
     local info = {}
-    if prof.level and prof.level > 0 then info[#info + 1] = "Lvl " .. prof.level end
+    if prof.level and prof.level > 0 then info[#info + 1] = "Level " .. prof.level end
     local race = prof.raceName
     if not race and prof.race and C_CreatureInfo and C_CreatureInfo.GetRaceInfo then
         local r = C_CreatureInfo.GetRaceInfo(prof.race)
@@ -553,17 +737,15 @@ local function RefreshPerson(fresh)
     if race and race ~= "" then info[#info + 1] = race end
     if prof.guild and prof.guild ~= "" then info[#info + 1] = "<" .. Plain(prof.guild) .. ">" end
     head.info:SetText(table.concat(info, "  "))
-    head.bio:SetText(prof.bio and prof.bio ~= "" and Plain(prof.bio) or "|cff666666No bio.|r")
-    local n = #person.list
-    head.count:SetText(n == 1 and "1 picture" or (n .. " pictures"))
+    head.name:SetText(Name(id, prof.class))
+    head.bio:SetText(prof.bio and prof.bio ~= "" and Plain(prof.bio) or "")
     local me = id == API.Me()
     head.edit:SetShown(me)
     head.follow:SetShown(not me)
     if not me then
         local on = API.Following(id)
         head.follow:SetLabel(on and "Following" or "Follow")
-        head.follow.color = on and { 0.25, 0.27, 0.33 } or { 0.2, 0.4, 0.7 }
-        head.follow:SetUsable(true)
+        head.follow:SetStyle(on and "secondary" or "primary")
     end
     person.scroll:Refresh()
     if fresh then person.scroll:Top() end
@@ -595,19 +777,21 @@ local function BuildCreate(f)
     })
     make.pic:SetPoint("TOP", 0, -2)
 
+    -- Option rows: label, value, chevrons (Wowstagram's Create tabs, small)
     make.rows = {}
     local y = -(MAKE_H + 6)
     for i, c in ipairs(CHOICES) do
         local listKey, field, label = c[1], c[2], c[3]
         local row = CreateFrame("Frame", nil, f)
-        row:SetSize(W, 14)
+        row:SetSize(W - 8, 15)
         row:SetPoint("TOPLEFT", 4, y)
-        row.label = Text(row, 8)
-        row.label:SetPoint("LEFT")
+        Rounded(row, C.surface, 4)
+        row.label = Text(row, 8, C.dim)
+        row.label:SetPoint("LEFT", 6, 0)
         row.label:SetText(label)
-        row.label:SetTextColor(0.65, 0.67, 0.72)
-        row.value = Text(row, 8, "OUTLINE")
-        row.value:SetPoint("CENTER", 22, 0)
+        row.value = Text(row, 8, C.text, "")
+        row.value:SetPoint("CENTER", 14, 0)
+        row.value:SetJustifyH("CENTER")
         local function Step(d)
             local list = make.options[listKey] or {}
             if #list == 0 or not make.look then return end
@@ -616,37 +800,47 @@ local function BuildCreate(f)
             row.value:SetText(list[make.choice[field]].label)
             MakeRedraw()
         end
-        row.prev = Button(row, "<", 16, 12, nil, function() Step(-1) end)
+        row.prev = Glyph(row, "ChevronLeft", 9, function() Step(-1) end, C.dim)
         row.prev:SetPoint("LEFT", 52, 0)
-        row.nextb = Button(row, ">", 16, 12, nil, function() Step(1) end)
-        row.nextb:SetPoint("RIGHT", -6, 0)
+        row.nextb = Glyph(row, "ChevronRight", 9, function() Step(1) end, C.dim)
+        row.nextb:SetPoint("RIGHT", -2, 0)
         row.field, row.listKey = field, listKey
         make.rows[i] = row
-        y = y - 15
+        y = y - 17
     end
 
-    local caption = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    caption:SetHeight(16)
-    caption:SetPoint("TOPLEFT", 10, y - 2)
-    caption:SetPoint("RIGHT", f, "RIGHT", -6, 0)
-    caption:SetAutoFocus(false)
-    caption:SetMaxLetters(200)
-    Font(caption, 8)
-    caption:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    make.caption = caption
-    make.hint = Text(f, 8)
-    make.hint:SetPoint("LEFT", caption, "LEFT", 2, 0)
-    make.hint:SetText("|cff666666Write a caption...|r")
-    caption:SetScript("OnTextChanged", function(self) make.hint:SetShown((self:GetText() or "") == "") end)
-    y = y - 22
+    make.caption = Input(f, W - 8, 16, "Write a caption...", 200)
+    make.caption:SetPoint("TOPLEFT", 4, y - 1)
+    y = y - 20
 
-    make.guildSw = Switch(f, "Guild only", function()
+    -- Guild only: a switch (flips back), greyed when you have no guild.
+    make.guildSw = CreateFrame("Button", nil, f)
+    make.guildSw:SetSize(80, 14)
+    make.guildSw:SetPoint("TOPLEFT", 4, y)
+    make.guildSw.track = make.guildSw:CreateTexture(nil, "BACKGROUND")
+    make.guildSw.track:SetSize(20, 11)
+    make.guildSw.track:SetPoint("LEFT")
+    make.guildSw.track:SetTexture(ART .. "Pill")
+    make.guildSw.knob = make.guildSw:CreateTexture(nil, "ARTWORK")
+    make.guildSw.knob:SetSize(9, 9)
+    make.guildSw.knob:SetTexture(ART .. "Circle")
+    make.guildSw.fs = Text(make.guildSw, 8, C.text)
+    make.guildSw.fs:SetPoint("LEFT", make.guildSw.track, "RIGHT", 4, 0)
+    make.guildSw.fs:SetText("Guild only")
+    function make.guildSw:Set(on, usable)
+        self:SetEnabled(usable)
+        self:SetAlpha(usable and 1 or 0.4)
+        local c = on and C.blue or C.raised
+        self.track:SetVertexColor(c[1], c[2], c[3], 1)
+        self.knob:ClearAllPoints()
+        self.knob:SetPoint(on and "RIGHT" or "LEFT", self.track, on and "RIGHT" or "LEFT", on and -1 or 1, 0)
+    end
+    make.guildSw:SetScript("OnClick", function()
         make.guild = not make.guild
         make.guildSw:Set(make.guild, API.HasGuild())
     end)
-    make.guildSw:SetPoint("TOPLEFT", 4, y)
 
-    make.post = Button(f, "Share", 44, 16, { 0.2, 0.5, 0.3 }, function()
+    make.post = Flat(f, "Share", 44, 16, "primary", function()
         if not make.look then return end
         local id = API.Post(API.Encode(make.look), make.caption:GetText() or "", (make.guild and API.HasGuild()) and "guild" or nil)
         if id then
@@ -659,7 +853,7 @@ local function BuildCreate(f)
         end
     end)
     make.post:SetPoint("TOPRIGHT", -4, y + 1)
-    make.studio = Button(f, "Studio", 40, 16, { 0.25, 0.32, 0.45 }, function() API.Open("studio") end)
+    make.studio = Flat(f, "Studio", 40, 16, "secondary", function() API.Open("studio") end)
     make.studio:SetPoint("RIGHT", make.post, "LEFT", -4, 0)
 end
 
@@ -692,15 +886,20 @@ end
 ---------------------------------------------------------------------------
 -- The app
 ---------------------------------------------------------------------------
-local TITLES = { feed = "Wowstagram", post = "Post", comments = "Comments", person = nil, create = "New picture" }
+local TITLES = { post = "Post", comments = "Comments", create = "New post" }
+
+local function RefreshNav()
+    if not navBtns then return end
+    navBtns.home:SetIcon(current == "feed" and "HomeFill" or "Home")
+    navBtns.create:SetIcon("Plus", current == "create" and C.text or C.dim)
+    local mine = current == "person" and person.id == API.Me()
+    navBtns.me.icon:SetAlpha(mine and 1 or 0.6)
+end
 
 Refresh = function(fresh)
     if not built or not visible then return end
-    if current == "person" then
-        titleFs:SetText(API.Display(person.id))
-    else
-        titleFs:SetText(TITLES[current] or "Wowstagram")
-    end
+    TopBar(current == "person" and API.Display(person.id) or TITLES[current])
+    RefreshNav()
     if current == "feed" then RefreshFeed(fresh)
     elseif current == "post" then RefreshPost(fresh)
     elseif current == "comments" then RefreshComments(fresh)
@@ -710,28 +909,53 @@ end
 
 local function Build()
     built = true
+    Fill(parent, C.bg, "BACKGROUND")
+
+    -- Top: the logo (feed) or back + title (inside)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetPoint("TOPLEFT")
     bar:SetPoint("TOPRIGHT")
-    bar:SetHeight(BAR_H)
-    titleFs = Text(bar, 11)
-    titleFs:SetFont("Fonts\\MORPHEUS.TTF", 12, "")
+    bar:SetHeight(TOP_H)
+    logoFs = Text(bar, 14, C.text, "", LOGO_FONT)
+    logoFs:SetPoint("LEFT", 6, -1)
+    logoFs:SetText("Wowstagram")
+    titleFs = Text(bar, 10, C.text, "")
     titleFs:SetPoint("CENTER")
-    titleFs:SetTextColor(0.95, 0.95, 0.97)
-    backBtn = Button(bar, "<", 20, 14, nil, Back)
+    titleFs:SetJustifyH("CENTER")
+    backBtn = Glyph(bar, "ChevronLeft", 11, Back)
     backBtn:SetPoint("LEFT", 2, 0)
-    backBtn:Hide()
-    meBtn = Button(bar, "Me", 22, 14, { 0.2, 0.45, 0.32 }, function() OpenPerson(API.Me()) end)
-    meBtn:SetPoint("RIGHT", -2, 0)
-    createBtn = Button(bar, "+", 16, 14, { 0.3, 0.5, 0.8 }, function()
+    local topLine = Line(bar)
+    topLine:SetPoint("BOTTOMLEFT")
+    topLine:SetPoint("BOTTOMRIGHT")
+
+    -- Bottom: Home, New, Profile (as on Instagram's phone app)
+    local nav = CreateFrame("Frame", nil, parent)
+    nav:SetPoint("BOTTOMLEFT")
+    nav:SetPoint("BOTTOMRIGHT")
+    nav:SetHeight(NAV_H)
+    Fill(nav, C.bg, "BACKGROUND")
+    local navLine = Line(nav)
+    navLine:SetPoint("TOPLEFT")
+    navLine:SetPoint("TOPRIGHT")
+    navBtns = {}
+    navBtns.home = Glyph(nav, "HomeFill", 13, function()
+        stack = {}
+        if current == "feed" then feed.scroll:Top() else Show("feed", false) end
+    end)
+    navBtns.home:SetPoint("CENTER", nav, "LEFT", W / 6 + 4, 0)
+    navBtns.create = Glyph(nav, "Plus", 13, function()
         if current ~= "create" then Show("create", true) end
     end)
-    createBtn:SetPoint("RIGHT", meBtn, "LEFT", -3, 0)
+    navBtns.create:SetPoint("CENTER", nav, "CENTER", 0, 0)
+    navBtns.me = Avatar(nav, 14)
+    navBtns.me.icon = navBtns.me.class
+    navBtns.me:SetPoint("CENTER", nav, "RIGHT", -(W / 6 + 4), 0)
+    navBtns.me:SetScript("OnClick", function() OpenPerson(API.Me()) end)
 
     local function Page(key, builder)
         local f = CreateFrame("Frame", nil, parent)
-        f:SetPoint("TOPLEFT", 0, -BAR_H)
-        f:SetPoint("BOTTOMRIGHT")
+        f:SetPoint("TOPLEFT", 0, -TOP_H)
+        f:SetPoint("BOTTOMRIGHT", 0, NAV_H)
         f:Hide()
         pages[key] = f
         builder(f)
@@ -762,10 +986,25 @@ function App:OnShow()
     stack = {}
     current = "feed"
     for key, frame in pairs(pages) do frame:SetShown(key == "feed") end
-    backBtn:Hide()
+    navBtns.me:SetPlayer(API.Me(), select(2, UnitClass("player")))
     Refresh(true)
 end
 
 function App:OnHide()
     visible = false
 end
+
+-- (for the tests)
+App._test = {
+    OpenCreate = function() if current ~= "create" then Show("create", true) end end,
+    Share = function() local f = make.post:GetScript("OnClick") if f then f(make.post) end end, shareUsable = function() return make.post:IsEnabled() end,
+    SetCaption = function(t) make.caption:SetText(t) end,
+    feedRows = function()
+        local n = 0
+        for _, row in ipairs(feed.scroll and feed.scroll.rows or {}) do
+            if row:IsShown() and row.card and row.card.post then n = n + 1 end
+        end
+        return n
+    end,
+    feedView = function() return feed.scroll and feed.scroll.view end,
+}
