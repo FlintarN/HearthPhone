@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -672,6 +672,47 @@ await A.run(`
   check(st.streak == 0 and st.played == before + 2, "giving up on a started word counts as a loss")
 `);
 
+section('Space Invaders: frame rate, who shoots, landing');
+await A.run(`
+  local S = PhoneSpaceShooterGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneSpaceShooterGame:Init(page)
+  -- The same second at 10 fps and at 100 fps moves the aliens the same
+  local function Run(fps)
+    math.randomseed(7)
+    S.Start()
+    for i = 1, fps * 3 do S.Tick(1 / fps) end
+    local a = S.state().aliens[1]
+    return a.x .. "," .. a.y
+  end
+  local slow, fast = Run(10), Run(100)
+  check(slow == fast, "3 seconds at 10 fps = 3 seconds at 100 fps: " .. slow .. " / " .. fast)
+  -- Only the lowest alien of a column shoots
+  S.Start()
+  local st = S.state()
+  for _, a in ipairs(st.aliens) do a.alive = (a.x == st.aliens[1].x) end
+  local lowestY = 0
+  for _, a in ipairs(st.aliens) do if a.alive and a.y > lowestY then lowestY = a.y end end
+  local seen, ok = 0, true
+  for i = 1, 40 do
+    S.Tick(0.05)
+    for _, b in ipairs(S.state().bullets) do
+      seen = seen + 1
+      if b.y < lowestY + 2 then ok = false end
+    end
+  end
+  ok = ok and seen > 0
+  check(ok, "shots come from the lowest alien in the column")
+  -- Landing ends it at once
+  S.Start()
+  for _, a in ipairs(S.state().aliens) do a.y = 22 end
+  for i = 1, 60 do S.Tick(0.1) if S.state().over then break end end
+  check(S.state().over, "aliens reaching the bottom end the game")
+  S.Key("LEFT")
+  check(S.state().over, "a held key doesn't restart")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -790,7 +831,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

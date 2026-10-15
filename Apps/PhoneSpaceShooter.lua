@@ -57,6 +57,12 @@ local BULLET_TICK = 0.035
 local alienBulletTimer = 0
 local ALIEN_BULLET_TICK = 0.055
 
+-- After a hit: a moment you can't be hit again (the ship blinks)
+local invuln = 0
+local INVULN_TIME = 1.5
+local overAt = 0
+local RESTART_WAIT = 0.6
+
 -- Stars
 local stars = {}
 
@@ -213,7 +219,7 @@ local function SpawnAliens()
         for col = 0, cols - 1 do
             table.insert(aliens, {
                 x = startX + col * spacing,
-                y = 3 + row * 3,
+                y = 3 + math.min(level - 1, 4) + row * 3, -- (later waves start lower)
                 alive = true,
                 row = row + 1,
             })
@@ -277,18 +283,26 @@ local function AddExplosion(x, y)
     table.insert(explosions, { x = x, y = y, t = 0.3 })
 end
 
+local function GameOver(why)
+    gameRunning = false
+    gameover = true
+    overAt = GetTime()
+    DrawGame()
+    HideAllSprites()
+    local best = HearthPhoneDB and HearthPhoneDB.invadersBest or 0
+    if HearthPhoneDB and score > best then HearthPhoneDB.invadersBest = score end
+    msgText:SetText("|cffff4444GAME OVER|r\n|cff888888" .. (why or "") .. "|r\n|cffaaaaaa" .. score .. " pts|r\n"
+        .. (score > best and "|cffffd700New best!|r" or ("Best: " .. best)) .. "\n|cff888888Space to play again|r")
+end
+
 local function PlayerHit()
+    if invuln > 0 then return end
+    invuln = INVULN_TIME
     lives = lives - 1
     AddExplosion(playerX, GRID_H - 1)
     playerBullets = {}
     alienBullets = {}
-    if lives <= 0 then
-        gameRunning = false
-        gameover = true
-        DrawGame()
-        HideAllSprites()
-        msgText:SetText("|cffff4444GAME OVER|r\n|cffaaaaaa" .. score .. " pts|r\nPress any key")
-    end
+    if lives <= 0 then GameOver("Shot down") end
 end
 
 local function NextLevel()
@@ -315,6 +329,7 @@ local function StartGame()
     animTimer = 0
     gameover = false
     gameRunning = true
+    invuln = 0
     holdLeft = false
     holdRight = false
     holdShoot = false
@@ -334,6 +349,11 @@ local function Tick(dt)
         animFrame = 1 - animFrame
     end
 
+    if invuln > 0 then invuln = math.max(0, invuln - dt) end
+    if shipSprite then
+        shipSprite:SetAlpha((invuln > 0 and math.floor(invuln * 8) % 2 == 0) and 0.3 or 1)
+    end
+
     -- Fade explosions
     local newExp = {}
     for _, e in ipairs(explosions) do
@@ -344,14 +364,16 @@ local function Tick(dt)
 
     -- Player movement
     moveCooldown = moveCooldown - dt
-    if moveCooldown <= 0 then
+    while moveCooldown <= 0 do
         if holdLeft and playerX > 3 then
             playerX = playerX - 1
-            moveCooldown = MOVE_CD
         elseif holdRight and playerX < GRID_W - 2 then
             playerX = playerX + 1
-            moveCooldown = MOVE_CD
+        else
+            moveCooldown = 0
+            break
         end
+        moveCooldown = moveCooldown + MOVE_CD
     end
 
     -- Player shooting
@@ -364,7 +386,7 @@ local function Tick(dt)
 
     -- Move player bullets
     bulletTimer = bulletTimer + dt
-    if bulletTimer >= BULLET_TICK then
+    while bulletTimer >= BULLET_TICK do
         bulletTimer = bulletTimer - BULLET_TICK
         local kept = {}
         for _, b in ipairs(playerBullets) do
@@ -389,7 +411,7 @@ local function Tick(dt)
     -- Alien movement
     alienMoveTimer = alienMoveTimer + dt
     local alienSpeed = GetAlienSpeed()
-    if alienMoveTimer >= alienSpeed then
+    while gameRunning and alienMoveTimer >= alienSpeed do
         alienMoveTimer = alienMoveTimer - alienSpeed
 
         local minX, maxX = AlienBoundsX()
@@ -405,13 +427,10 @@ local function Tick(dt)
             for _, a in ipairs(aliens) do
                 if a.alive then a.y = a.y + 1 end
             end
+            -- They've landed: it's over (as in the real game).
             if AlienMaxY() >= GRID_H - 3 then
-                PlayerHit()
-                if not gameRunning then return end
-                for _, a in ipairs(aliens) do
-                    if a.alive then a.y = a.y - 5 end
-                    if a.y < 1 then a.y = 1 end
-                end
+                GameOver("They landed")
+                return
             end
         else
             for _, a in ipairs(aliens) do
@@ -424,12 +443,15 @@ local function Tick(dt)
     alienShootTimer = alienShootTimer + dt
     local shootRate = 1.2 - (level - 1) * 0.08
     if shootRate < 0.3 then shootRate = 0.3 end
-    if alienShootTimer >= shootRate then
+    while alienShootTimer >= shootRate do
         alienShootTimer = alienShootTimer - shootRate
-        local shooters = {}
+        -- Only the lowest alien of a column fires (shots don't go through the others).
+        local lowest = {}
         for _, a in ipairs(aliens) do
-            if a.alive then table.insert(shooters, a) end
+            if a.alive and (not lowest[a.x] or a.y > lowest[a.x].y) then lowest[a.x] = a end
         end
+        local shooters = {}
+        for _, a in pairs(lowest) do table.insert(shooters, a) end
         if #shooters > 0 then
             local s = shooters[math.random(#shooters)]
             table.insert(alienBullets, { x = s.x, y = s.y + 2 })
@@ -438,7 +460,7 @@ local function Tick(dt)
 
     -- Move alien bullets
     alienBulletTimer = alienBulletTimer + dt
-    if alienBulletTimer >= ALIEN_BULLET_TICK then
+    while gameRunning and alienBulletTimer >= ALIEN_BULLET_TICK do
         alienBulletTimer = alienBulletTimer - ALIEN_BULLET_TICK
         local kept = {}
         for _, b in ipairs(alienBullets) do
@@ -467,7 +489,11 @@ end
 -- Input
 -- ============================================================
 local function HandleKeyDown(key)
-    if gameover or not gameRunning then
+    if gameover then
+        if key == "SPACE" and GetTime() - overAt >= RESTART_WAIT then StartGame() end
+        return
+    end
+    if not gameRunning then
         StartGame()
         return
     end
@@ -592,7 +618,7 @@ function PhoneSpaceShooterGame:Init(parentFrame)
 
     -- OnUpdate
     gameFrame:SetScript("OnUpdate", function(_, dt)
-        Tick(dt)
+        Tick(math.min(dt or 0, 0.1)) -- (a hitch doesn't teleport things)
     end)
 end
 
@@ -620,3 +646,8 @@ function PhoneSpaceShooterGame:OnHide()
         ns.KeyProp(PhoneSpaceShooterGame.keyFrame, true)
     end
 end
+
+-- (for the tests)
+PhoneSpaceShooterGame._test = { Start = function() StartGame() end, Tick = function(dt) Tick(dt) end,
+    state = function() return { aliens = aliens, over = gameover, running = gameRunning, lives = lives, bullets = alienBullets } end,
+    Key = function(k) HandleKeyDown(k) end }
