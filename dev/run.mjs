@@ -924,6 +924,26 @@ if (!WG_FILES) {
   `);
 }
 
+if (WG_FILES) {
+  section('Wowstagram app: a broken Wowstagram never breaks the phone');
+  const W3 = await Player('Wynn', { realm: 'Argent Dawn', wowstagram: true });
+  await W3.run(`
+    -- Missing a function: the app isn't offered at all
+    local keep = WowstagramAPI.NewScroller
+    WowstagramAPI.NewScroller = nil
+    check(not PhoneWowstagramApp.Available(), "a Wowstagram without a function we need: no app")
+    WowstagramAPI.NewScroller = keep
+    check(PhoneWowstagramApp.Available(), "with everything there: the app")
+    -- Wowstagram's feed throws: the app shows its error page, nothing escapes
+    WowstagramAPI.Feed = function() error("boom in Wowstagram") end
+    local ok, err = pcall(function() PhoneWowstagramApp:OnShow() end)
+    check(ok, "no error reaches HearthPhone: " .. tostring(err))
+    check(PhoneWowstagramApp._test.broken() and PhoneWowstagramApp._test.broken():find("boom"), "the app knows it's broken (and why)")
+    local ok2 = pcall(function() PhoneWowstagramApp:OnHide() PhoneWowstagramApp:OnShow() end)
+    check(ok2, "opening it again is calm too")
+  `);
+}
+
 section('No stray globals');
 for (const p of players) {
   const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);

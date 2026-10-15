@@ -70,6 +70,7 @@ An entry in `apps` (HearthPhone.lua) can have `requires = function() ... end`. A
 - Pictures are 3D models: a scroll frame doesn't clip them. Every scrolling list with pictures uses Wowstagram's Scroller (`API.NewScroller`): rows only for what's in view, each picture in `row.pics` with `pic.rowY` (its distance from the row's top), cropped at the edges. Never page-flip (user's wish).
 - The single-post page is the same card in a one-row scroller. Comments are text, so a normal scroll frame is fine there.
 - Create starts fresh every time from `API.CurrentOutfitLook`, as Wowstagram's does.
+- Safety: `App.Available()` needs every function in `REQUIRED`; the app uses `Guard(WowstagramAPI)`, where each call is protected and gives back a harmless default (empty lists, stub pictures/scrollers) if it fails. The first failure shows "Wowstagram isn't working right now" over the app; Build, every redraw and OnShow are protected too. Nothing from Wowstagram reaches HearthPhone as an error.
 - `RefreshPictures()` after the phone's scale changes (hooked on `HearthPhoneFrame:SetScale`).
 - Tests load the real Wowstagram (from `../Wowstagram`) next to HearthPhone in the same simulated client; skipped when it isn't there.
 

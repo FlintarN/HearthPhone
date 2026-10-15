@@ -39,10 +39,87 @@ local C = {
 local LOGO_FONT = "Fonts\\MORPHEUS.TTF"
 local CLASS_ICONS = "Interface\\TargetingFrame\\UI-Classes-Circles"
 
--- Is Wowstagram there, with the API version we speak?
+-- Everything the app calls (Open, Candidates, AddPerson and RemovePerson
+-- are optional: their tools are left off without them).
+local REQUIRED = { "Me", "Display", "ColorName", "Feed", "List", "Find", "Comments", "Likes", "Liked", "Profile",
+    "Following", "Saved", "HasGuild", "IsMine", "NetworkOn", "Post", "Delete", "Like", "Comment", "DeleteComment",
+    "Follow", "Save", "OnChange", "NewPicture", "NewScroller", "RefreshPictures", "Decode", "Encode",
+    "CurrentOutfitLook", "Options" }
+
+-- Is Wowstagram there, with the API version we speak and all of it?
 function App.Available()
     local api = WowstagramAPI
-    return type(api) == "table" and api.VERSION == API_VERSION
+    if type(api) ~= "table" or api.VERSION ~= API_VERSION then return false end
+    for _, name in ipairs(REQUIRED) do
+        if type(api[name]) ~= "function" then return false end
+    end
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Safety: Wowstagram is another addon. If any of its calls fails, the app
+-- shows "Wowstagram isn't working right now" (and the error), the call gives
+-- back something harmless, and HearthPhone carries on. Nothing from
+-- Wowstagram ever reaches HearthPhone as an error.
+---------------------------------------------------------------------------
+local broken           -- the first error, once something failed
+local ShowBroken       -- (forward: draws the error page)
+
+local function Fail(err)
+    if broken then return end
+    broken = tostring(err or "?")
+    if ns.Print then ns.Print("Wowstagram app stopped: " .. broken) end
+    if ShowBroken then pcall(ShowBroken) end
+end
+
+local function Stub(parentFrame, w, h)
+    local f = CreateFrame("Frame", nil, parentFrame)
+    f:SetSize(w or 10, h or 10)
+    function f:SetLook() end
+    function f:Crop() end
+    f.over = f
+    return f
+end
+
+-- What a failed call gives back instead.
+local DEFAULTS = {
+    Feed = function() return {} end, List = function() return {} end, Comments = function() return {} end,
+    Candidates = function() return {} end, Profile = function() return {} end,
+    Options = function() return { poses = {}, framings = {}, backgrounds = {}, filters = {} } end,
+    Likes = function() return 0 end, Encode = function() return "" end,
+    Me = function() return ns.Me() end, Display = function(id) return ns.Display(id) end,
+    ColorName = function(id) return ns.Display(id) end,
+    Decode = function() return { slots = {}, stickers = {}, people = {} } end,
+    NewPicture = function(parentFrame, w, h) return Stub(parentFrame, w, h) end,
+    NewScroller = function(parentFrame)
+        local view = CreateFrame("ScrollFrame", nil, parentFrame)
+        return { view = view, rows = {}, Refresh = function() end, Top = function() end, ScrollBy = function() end }
+    end,
+}
+
+-- WowstagramAPI with every function protected.
+local function Guard(raw)
+    return setmetatable({}, { __index = function(t, k)
+        local v = raw[k]
+        if type(v) ~= "function" then return v end
+        local wrapped = function(...)
+            if broken and k ~= "Me" and k ~= "Display" then
+                local d = DEFAULTS[k]
+                if d then return d(...) end
+                return nil
+            end
+            local r = { n = 0 }
+            local function Keep(...) r.n = select("#", ...) for i = 1, r.n do r[i] = (select(i, ...)) end end
+            Keep(pcall(v, ...))
+            if r[1] then return unpack(r, 2, r.n) end
+            Fail(r[2])
+            local d = DEFAULTS[k]
+            if d then return d(...) end
+            return nil
+        end
+        rawset(t, k, wrapped)
+        return wrapped
+    end })
 end
 
 ---------------------------------------------------------------------------
@@ -1217,8 +1294,8 @@ local function RefreshNav()
     navBtns.me.icon:SetAlpha(mine and 1 or 0.6)
 end
 
-Refresh = function(fresh)
-    if not built or not visible then return end
+local function RawRefresh(fresh)
+    if not built or not visible or broken then return end
     TopBar(current == "person" and API.Display(person.id) or TITLES[current])
     RefreshNav()
     -- Next (to Share) lives in the top bar while you edit, as on Instagram.
@@ -1230,6 +1307,35 @@ Refresh = function(fresh)
     elseif current == "person" then RefreshPerson(fresh)
     elseif current == "create" then RefreshCreate(fresh)
     elseif current == "share" then RefreshShare(fresh) end
+end
+
+Refresh = function(fresh)
+    local ok, err = pcall(RawRefresh, fresh)
+    if not ok then Fail(err) end
+end
+
+-- The error page: over the whole app, calm, with what went wrong.
+local brokenFrame
+ShowBroken = function()
+    if not parent then return end
+    if not brokenFrame then
+        brokenFrame = CreateFrame("Frame", nil, parent)
+        brokenFrame:SetAllPoints()
+        brokenFrame:SetFrameLevel(parent:GetFrameLevel() + 50)
+        brokenFrame:EnableMouse(true)
+        Fill(brokenFrame, C.bg, "BACKGROUND")
+        local logo = Text(brokenFrame, 14, C.text, "", LOGO_FONT)
+        logo:SetPoint("TOP", 0, -30)
+        logo:SetText("Wowstagram")
+        brokenFrame.fs = Text(brokenFrame, 8, C.dim)
+        brokenFrame.fs:SetPoint("TOP", 0, -60)
+        brokenFrame.fs:SetWidth(W - 16)
+        brokenFrame.fs:SetJustifyH("CENTER")
+    end
+    for _, page in pairs(pages) do page:Hide() end
+    brokenFrame.fs:SetText("|cffffffffWowstagram isn't working right now.|r\n\nThe rest of your phone is fine. "
+        .. "A /reload may help, or open Wowstagram with /wgram.\n\n" .. Hex(C.faint) .. (broken or ""):sub(1, 200) .. "|r")
+    brokenFrame:Show()
 end
 
 local function Build()
@@ -1309,17 +1415,21 @@ end
 
 function App:Init(parentFrame)
     parent = parentFrame
-    if App.Available() then API = WowstagramAPI end
+    if App.Available() then API = Guard(WowstagramAPI) end
 end
 
 function App:OnShow()
     if not API then return end
-    if not built then Build() end
     visible = true
-    stack = {}
-    current = "feed"
-    for key, frame in pairs(pages) do frame:SetShown(key == "feed") end
-    navBtns.me:SetPlayer(API.Me(), select(2, UnitClass("player")))
+    if broken then return ShowBroken() end
+    local ok, err = pcall(function()
+        if not built then Build() end
+        stack = {}
+        current = "feed"
+        for key, frame in pairs(pages) do frame:SetShown(key == "feed") end
+        navBtns.me:SetPlayer(API.Me(), select(2, UnitClass("player")))
+    end)
+    if not ok then return Fail(err) end
     Refresh(true)
 end
 
@@ -1329,6 +1439,7 @@ end
 
 -- (for the tests)
 App._test = {
+    broken = function() return broken end,
     OpenCreate = function() make.needStart = true if current ~= "create" then Show("create", true) end end,
     Share = function() local f = make.post:GetScript("OnClick") if f then f(make.post) end end, shareUsable = function() return make.look ~= nil end,
     Pick = function(toolKey, n)
