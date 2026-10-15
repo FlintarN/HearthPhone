@@ -1,4 +1,5 @@
 -- PhoneTetris - Tetris game for HearthPhone
+local _, ns = ...
 
 local GRID_W = 10
 local GRID_H = 20
@@ -556,21 +557,12 @@ function PhoneTetrisGame:Init(parent)
     -- Keyboard input frame
     local keyFrame = CreateFrame("Frame", "PhoneTetrisKeyFrame", parent)
     keyFrame:SetAllPoints(parent)
-    keyFrame:EnableKeyboard(false)
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyEnable(keyFrame, false)
+    ns.KeyProp(keyFrame, true)
 
-    keyFrame:SetScript("OnKeyDown", function(self, key)
-        if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(true)
-            return
-        end
-        self:SetPropagateKeyboardInput(false)
-        HandleKey(key)
-    end)
-
-    keyFrame:SetScript("OnKeyUp", function(self, key)
-        HandleKeyUp(key)
-    end)
+    -- Only the game's own keys, only while held: chat, movement and
+    -- action bars keep working (and nothing changes in combat).
+    ns.OwnKeys(keyFrame, ns.Set({ "A", "D", "DOWN", "LEFT", "RIGHT", "S", "SPACE", "UP", "W" }), HandleKey, HandleKeyUp)
 
     PhoneTetrisGame.keyFrame = keyFrame
 
@@ -622,8 +614,8 @@ end
 
 function PhoneTetrisGame:OnShow()
     if PhoneTetrisGame.keyFrame then
-        PhoneTetrisGame.keyFrame:EnableKeyboard(true)
-        PhoneTetrisGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneTetrisGame.keyFrame, true)
+        ns.KeyProp(PhoneTetrisGame.keyFrame, true)
     end
     if not gameRunning and not gameover then
         for x = 1, GRID_W do
@@ -639,8 +631,8 @@ end
 
 function PhoneTetrisGame:OnHide()
     if PhoneTetrisGame.keyFrame then
-        PhoneTetrisGame.keyFrame:EnableKeyboard(false)
-        PhoneTetrisGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneTetrisGame.keyFrame, false)
+        ns.KeyProp(PhoneTetrisGame.keyFrame, true)
     end
     heldKey = nil
 end

@@ -1,4 +1,5 @@
 -- PhoneSnake - Snake game for HearthPhone
+local _, ns = ...
 
 local CELL = 10
 local GRID_W = 16
@@ -213,17 +214,12 @@ function PhoneSnakeGame:Init(parent)
     -- Keyboard input frame (only active when snake page is shown)
     local keyFrame = CreateFrame("Frame", "PhoneSnakeKeyFrame", parent)
     keyFrame:SetAllPoints(parent)
-    keyFrame:EnableKeyboard(false)
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyEnable(keyFrame, false)
+    ns.KeyProp(keyFrame, true)
 
-    keyFrame:SetScript("OnKeyDown", function(self, key)
-        if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(true)
-            return
-        end
-        self:SetPropagateKeyboardInput(false)
-        HandleKey(key)
-    end)
+    -- Only the game's own keys, only while held: chat, movement and
+    -- action bars keep working (and nothing changes in combat).
+    ns.OwnKeys(keyFrame, ns.Set({ "A", "D", "DOWN", "LEFT", "RIGHT", "S", "SPACE", "UP", "W" }), HandleKey)
 
     PhoneSnakeGame.keyFrame = keyFrame
 
@@ -240,8 +236,8 @@ end
 
 function PhoneSnakeGame:OnShow()
     if PhoneSnakeGame.keyFrame then
-        PhoneSnakeGame.keyFrame:EnableKeyboard(true)
-        PhoneSnakeGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneSnakeGame.keyFrame, true)
+        ns.KeyProp(PhoneSnakeGame.keyFrame, true)
     end
     if not gameRunning and not gameover then
         ClearGrid()
@@ -253,7 +249,7 @@ end
 
 function PhoneSnakeGame:OnHide()
     if PhoneSnakeGame.keyFrame then
-        PhoneSnakeGame.keyFrame:EnableKeyboard(false)
-        PhoneSnakeGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneSnakeGame.keyFrame, false)
+        ns.KeyProp(PhoneSnakeGame.keyFrame, true)
     end
 end

@@ -1,5 +1,6 @@
 -- PhoneTempleRun - Faithful Temple Run recreation for HearthPhone
 -- Perspective stone path that bends at turns, jump/slide, demon monkey
+local _, ns = ...
 
 PhoneTempleRunGame = {}
 
@@ -805,13 +806,13 @@ function PhoneTempleRunGame:Init(parentFrame)
     -- Keyboard
     local keyFrame = CreateFrame("Frame", "PhoneTempleRunKeyFrame", gameFrame)
     keyFrame:SetAllPoints()
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(self, key)
         if not parent:IsShown() then return end
         if HandleInput(key) then
-            self:SetPropagateKeyboardInput(false)
+            ns.KeyProp(self, false)
         else
-            self:SetPropagateKeyboardInput(true)
+            ns.KeyProp(self, true)
         end
     end)
     keyFrame:SetScript("OnKeyUp", function(self, key)
@@ -843,13 +844,13 @@ function PhoneTempleRunGame:OnShow()
     end
     ResetGame()
     if PhoneTempleRunKeyFrame then
-        PhoneTempleRunKeyFrame:EnableKeyboard(true)
+        ns.KeyEnable(PhoneTempleRunKeyFrame, true)
     end
 end
 
 function PhoneTempleRunGame:OnHide()
     gameActive = false
     if PhoneTempleRunKeyFrame then
-        PhoneTempleRunKeyFrame:EnableKeyboard(false)
+        ns.KeyEnable(PhoneTempleRunKeyFrame, false)
     end
 end

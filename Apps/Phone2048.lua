@@ -1,4 +1,5 @@
 -- Phone2048 - 2048 number puzzle game for HearthPhone
+local _, ns = ...
 
 Phone2048Game = {}
 
@@ -382,7 +383,7 @@ function Phone2048Game:Init(parentFrame)
     -- Keyboard input (WASD + arrow keys)
     local keyFrame = CreateFrame("Frame", "Phone2048KeyFrame", gridFrame)
     keyFrame:SetAllPoints()
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(self, key)
         if not parent:IsShown() then return end
         local dir
@@ -392,10 +393,10 @@ function Phone2048Game:Init(parentFrame)
         elseif key == "D" or key == "RIGHT" then dir = "right"
         end
         if dir then
-            self:SetPropagateKeyboardInput(false)
+            ns.KeyProp(self, false)
             Move(dir)
         else
-            self:SetPropagateKeyboardInput(true)
+            ns.KeyProp(self, true)
         end
     end)
 
@@ -411,12 +412,12 @@ function Phone2048Game:OnShow()
         UpdateDisplay()
     end
     if Phone2048KeyFrame then
-        Phone2048KeyFrame:EnableKeyboard(true)
+        ns.KeyEnable(Phone2048KeyFrame, true)
     end
 end
 
 function Phone2048Game:OnHide()
     if Phone2048KeyFrame then
-        Phone2048KeyFrame:EnableKeyboard(false)
+        ns.KeyEnable(Phone2048KeyFrame, false)
     end
 end

@@ -1,5 +1,6 @@
 -- PhoneSubwaySurfers - Subway Surfers style endless runner for HearthPhone
 -- Vertical top-down scrolling: player runs forward, obstacles scroll toward player
+local _, ns = ...
 
 PhoneSubwaySurfersGame = {}
 
@@ -591,13 +592,13 @@ function PhoneSubwaySurfersGame:Init(parentFrame)
     -- Keyboard
     local keyFrame = CreateFrame("Frame", "PhoneSubwayKeyFrame", gameFrame)
     keyFrame:SetAllPoints()
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(self, key)
         if not parent:IsShown() then return end
         if HandleInput(key) then
-            self:SetPropagateKeyboardInput(false)
+            ns.KeyProp(self, false)
         else
-            self:SetPropagateKeyboardInput(true)
+            ns.KeyProp(self, true)
         end
     end)
 
@@ -626,13 +627,13 @@ function PhoneSubwaySurfersGame:OnShow()
     end
     ResetGame()
     if PhoneSubwayKeyFrame then
-        PhoneSubwayKeyFrame:EnableKeyboard(true)
+        ns.KeyEnable(PhoneSubwayKeyFrame, true)
     end
 end
 
 function PhoneSubwaySurfersGame:OnHide()
     gameActive = false
     if PhoneSubwayKeyFrame then
-        PhoneSubwayKeyFrame:EnableKeyboard(false)
+        ns.KeyEnable(PhoneSubwayKeyFrame, false)
     end
 end

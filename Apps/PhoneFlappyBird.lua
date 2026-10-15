@@ -1,4 +1,5 @@
 -- PhoneFlappyBird - Flappy bird clone for HearthPhone
+local _, ns = ...
 
 PhoneFlappyBirdGame = {}
 
@@ -319,14 +320,14 @@ function PhoneFlappyBirdGame:Init(parentFrame)
     -- Keyboard (space) to flap
     local keyFrame = CreateFrame("Frame", "PhoneFlappyKeyFrame", gameFrame)
     keyFrame:SetAllPoints()
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(self, key)
         if not parent:IsShown() then return end
         if key == "SPACE" then
-            self:SetPropagateKeyboardInput(false)
+            ns.KeyProp(self, false)
             Flap()
         else
-            self:SetPropagateKeyboardInput(true)
+            ns.KeyProp(self, true)
         end
     end)
 
@@ -345,13 +346,13 @@ function PhoneFlappyBirdGame:OnShow()
     lastTime = 0
     ResetGame()
     if PhoneFlappyKeyFrame then
-        PhoneFlappyKeyFrame:EnableKeyboard(true)
+        ns.KeyEnable(PhoneFlappyKeyFrame, true)
     end
 end
 
 function PhoneFlappyBirdGame:OnHide()
     gameActive = false
     if PhoneFlappyKeyFrame then
-        PhoneFlappyKeyFrame:EnableKeyboard(false)
+        ns.KeyEnable(PhoneFlappyKeyFrame, false)
     end
 end

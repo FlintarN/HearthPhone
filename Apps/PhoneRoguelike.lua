@@ -1,4 +1,5 @@
 -- PhoneRoguelike - Top-down roguelike shooter for HearthPhone
+local _, ns = ...
 
 PhoneRoguelikeGame = {}
 
@@ -670,7 +671,7 @@ local function MakeKeyBtn(parent, key)
         end
         keyState[key] = down
     end)
-    SetOverrideBindingClick(btn, false, key, btn:GetName(), "LeftButton")
+    ns.Bind(btn, key)
     return btn
 end
 
@@ -683,7 +684,7 @@ end
 
 local function DisableKeys()
     for _, btn in ipairs(keyBtns) do
-        ClearOverrideBindings(btn)
+        ns.Unbind(btn)
         btn:Hide()
     end
     keyBtns = {}
@@ -798,19 +799,19 @@ function PhoneRoguelikeGame:Init(parentFrame)
     -- Keyboard frame for any-key start/restart
     local keyFrame = CreateFrame("Frame", "PhoneRoguelikeKeyFrame", parentFrame)
     keyFrame:SetAllPoints(parentFrame)
-    keyFrame:EnableKeyboard(false)
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyEnable(keyFrame, false)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(kf, key)
         if key == "ESCAPE" then
-            kf:SetPropagateKeyboardInput(true)
+            ns.KeyProp(kf, true)
             return
         end
         if not gameRunning then
-            kf:SetPropagateKeyboardInput(false)
+            ns.KeyProp(kf, false)
             StartGame()
             return
         end
-        kf:SetPropagateKeyboardInput(true)
+        ns.KeyProp(kf, true)
     end)
     PhoneRoguelikeGame.keyFrame = keyFrame
 
@@ -831,8 +832,8 @@ end
 function PhoneRoguelikeGame:OnShow()
     EnableKeys(gameFrame)
     if PhoneRoguelikeGame.keyFrame then
-        PhoneRoguelikeGame.keyFrame:EnableKeyboard(true)
-        PhoneRoguelikeGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneRoguelikeGame.keyFrame, true)
+        ns.KeyProp(PhoneRoguelikeGame.keyFrame, true)
     end
     if not gameRunning and not gameover then
         if msgText then
@@ -844,8 +845,8 @@ end
 function PhoneRoguelikeGame:OnHide()
     DisableKeys()
     if PhoneRoguelikeGame.keyFrame then
-        PhoneRoguelikeGame.keyFrame:EnableKeyboard(false)
-        PhoneRoguelikeGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneRoguelikeGame.keyFrame, false)
+        ns.KeyProp(PhoneRoguelikeGame.keyFrame, true)
     end
     keyState.W = false
     keyState.A = false

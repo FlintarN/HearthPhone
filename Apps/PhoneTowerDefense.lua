@@ -1,4 +1,5 @@
 -- PhoneTowerDefense - Classic tower defense for HearthPhone
+local _, ns = ...
 
 PhoneTowerDefenseGame = {}
 
@@ -992,20 +993,20 @@ function PhoneTowerDefenseGame:Init(parentFrame)
     -- Keyboard for start/restart
     local keyFrame = CreateFrame("Frame", "PhoneTDKeyFrame", parentFrame)
     keyFrame:SetAllPoints(parentFrame)
-    keyFrame:EnableKeyboard(false)
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyEnable(keyFrame, false)
+    ns.KeyProp(keyFrame, true)
     keyFrame:SetScript("OnKeyDown", function(kf, key)
         if key == "ESCAPE" then
-            kf:SetPropagateKeyboardInput(true)
+            ns.KeyProp(kf, true)
             if gameRunning then DeselectAll() end
             return
         end
         if not gameRunning then
-            kf:SetPropagateKeyboardInput(false)
+            ns.KeyProp(kf, false)
             StartGame()
             return
         end
-        kf:SetPropagateKeyboardInput(true)
+        ns.KeyProp(kf, true)
     end)
     PhoneTowerDefenseGame.keyFrame = keyFrame
 
@@ -1017,8 +1018,8 @@ end
 
 function PhoneTowerDefenseGame:OnShow()
     if PhoneTowerDefenseGame.keyFrame then
-        PhoneTowerDefenseGame.keyFrame:EnableKeyboard(true)
-        PhoneTowerDefenseGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneTowerDefenseGame.keyFrame, true)
+        ns.KeyProp(PhoneTowerDefenseGame.keyFrame, true)
     end
     if not gameRunning and not gameover then
         if msgText then
@@ -1029,8 +1030,8 @@ end
 
 function PhoneTowerDefenseGame:OnHide()
     if PhoneTowerDefenseGame.keyFrame then
-        PhoneTowerDefenseGame.keyFrame:EnableKeyboard(false)
-        PhoneTowerDefenseGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneTowerDefenseGame.keyFrame, false)
+        ns.KeyProp(PhoneTowerDefenseGame.keyFrame, true)
     end
     DeselectAll()
 end

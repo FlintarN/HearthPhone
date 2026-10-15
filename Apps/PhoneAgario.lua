@@ -565,7 +565,7 @@ local function SetupInput()
             keyState[key] = down
             usingKeys = keyState.W or keyState.A or keyState.S or keyState.D
         end)
-        SetOverrideBindingClick(btn, false, key, btn:GetName(), "LeftButton")
+        ns.Bind(btn, key)
         return btn
     end
 
@@ -579,7 +579,7 @@ local function SetupInput()
 
     gameFrame.DisableKeys = function()
         for _, btn in ipairs(keyBtns) do
-            ClearOverrideBindings(btn)
+            ns.Unbind(btn)
             btn:Hide()
         end
         keyBtns = {}

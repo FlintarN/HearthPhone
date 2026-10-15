@@ -1,4 +1,5 @@
 -- PhoneSpaceShooter - Space Invaders style game for HearthPhone
+local _, ns = ...
 
 PhoneSpaceShooterGame = {}
 
@@ -580,22 +581,12 @@ function PhoneSpaceShooterGame:Init(parentFrame)
     -- Keyboard input
     local keyFrame = CreateFrame("Frame", "PhoneSpaceShooterKeyFrame", parentFrame)
     keyFrame:SetAllPoints(parentFrame)
-    keyFrame:EnableKeyboard(false)
-    keyFrame:SetPropagateKeyboardInput(true)
+    ns.KeyEnable(keyFrame, false)
+    ns.KeyProp(keyFrame, true)
 
-    keyFrame:SetScript("OnKeyDown", function(self, key)
-        if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(true)
-            return
-        end
-        self:SetPropagateKeyboardInput(false)
-        HandleKeyDown(key)
-    end)
-
-    keyFrame:SetScript("OnKeyUp", function(self, key)
-        self:SetPropagateKeyboardInput(true)
-        HandleKeyUp(key)
-    end)
+    -- Only the game's own keys, only while held: chat, movement and
+    -- action bars keep working (and nothing changes in combat).
+    ns.OwnKeys(keyFrame, ns.Set({ "A", "D", "LEFT", "RIGHT", "SPACE", "UP", "W" }), HandleKeyDown, HandleKeyUp)
 
     PhoneSpaceShooterGame.keyFrame = keyFrame
 
@@ -607,8 +598,8 @@ end
 
 function PhoneSpaceShooterGame:OnShow()
     if PhoneSpaceShooterGame.keyFrame then
-        PhoneSpaceShooterGame.keyFrame:EnableKeyboard(true)
-        PhoneSpaceShooterGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneSpaceShooterGame.keyFrame, true)
+        ns.KeyProp(PhoneSpaceShooterGame.keyFrame, true)
     end
     if not gameRunning and not gameover then
         ClearGrid()
@@ -625,7 +616,7 @@ function PhoneSpaceShooterGame:OnHide()
     holdShoot = false
     HideAllSprites()
     if PhoneSpaceShooterGame.keyFrame then
-        PhoneSpaceShooterGame.keyFrame:EnableKeyboard(false)
-        PhoneSpaceShooterGame.keyFrame:SetPropagateKeyboardInput(true)
+        ns.KeyEnable(PhoneSpaceShooterGame.keyFrame, false)
+        ns.KeyProp(PhoneSpaceShooterGame.keyFrame, true)
     end
 end

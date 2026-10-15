@@ -183,6 +183,59 @@ function ns.AddChatFilter(event, fn)
     if add then pcall(add, event, fn) end
 end
 
+---------------------------------------------------------------------------
+-- Game keys. Keyboard capture and override bindings are protected in
+-- combat: these leave them alone there (the mouse still works), and a
+-- binding that can't be cleared in combat is cleared as soon as combat ends,
+-- so a game never keeps your movement keys.
+---------------------------------------------------------------------------
+local function InCombat() return InCombatLockdown and InCombatLockdown() end
+
+function ns.KeyProp(frame, propagate)
+    if not InCombat() and frame.SetPropagateKeyboardInput then frame:SetPropagateKeyboardInput(propagate) end
+end
+
+function ns.KeyEnable(frame, on)
+    if not InCombat() and frame.EnableKeyboard then frame:EnableKeyboard(on) end
+end
+
+-- { "A", "B" } -> { A = true, B = true }
+function ns.Set(list)
+    local out = {}
+    for _, v in ipairs(list) do out[v] = true end
+    return out
+end
+
+-- A key-down handler that takes only `keys` (a set) while they're held;
+-- every other key (chat, movement, action bars) reaches the game.
+function ns.OwnKeys(frame, keys, down, up)
+    frame:SetScript("OnKeyDown", function(self, key)
+        local mine = keys[key] == true
+        ns.KeyProp(self, not mine)
+        if mine and down then down(key) end
+    end)
+    frame:SetScript("OnKeyUp", function(self, key)
+        ns.KeyProp(self, true)
+        if keys[key] and up then up(key) end
+    end)
+end
+
+function ns.Bind(btn, key)
+    if InCombat() or not SetOverrideBindingClick then return false end
+    SetOverrideBindingClick(btn, false, key, btn:GetName(), "LeftButton")
+    return true
+end
+
+local unbindLater = {}
+function ns.Unbind(btn)
+    if not ClearOverrideBindings then return end
+    if InCombat() then unbindLater[btn] = true else ClearOverrideBindings(btn) end
+end
+ns.On("PLAYER_REGEN_ENABLED", function()
+    for btn in pairs(unbindLater) do ClearOverrideBindings(btn) end
+    wipe(unbindLater)
+end)
+
 -- The toy box (Retail; WoW Forever may not have one).
 function ns.HasToyBox()
     return C_ToyBox ~= nil and C_ToyBox.GetToyInfo ~= nil and PlayerHasToy ~= nil
