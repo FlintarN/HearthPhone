@@ -1,4 +1,5 @@
 -- PhoneWordle - Wordle word guessing game for HearthPhone
+local _, ns = ...
 
 PhoneWordleGame = {}
 
@@ -15,25 +16,24 @@ local cells = {}
 local msgFs
 local keyButtons = {}
 
--- WoW-themed 5-letter words
-local WORDS = {
-    "GNOME", "DWARF", "TROLL", "DRUID", "ROGUE",
-    "MAGES", "MOUNT", "QUEST", "ARMOR", "SWORD",
-    "STAFF", "SPELL", "FROST", "FLAME", "HEALS",
-    "GUILD", "RAIDS", "FLASK", "RELIC", "RUNIC",
-    "CHAOS", "LIGHT", "DEATH", "BLOOD", "SHADE",
-    "MIGHT", "POWER", "STORM", "EARTH", "STONE",
-    "GREED", "HONOR", "VALOR", "PRIDE", "WRATH",
-    "DEMON", "BEAST", "TITAN", "WORLD", "REALM",
-    "FORGE", "ANVIL", "HEART", "CROWN", "BLADE",
-    "LUNAR", "SOLAR", "MAGIC", "NIGHT", "SHIRE",
-    "GOLEM", "GHOST", "CRYPT", "TOWER", "WITCH",
-    "FEAST", "DANCE", "BRAWL", "SCOUT", "THIEF",
-    "CHAIN", "PLATE", "CLOTH", "SKULL", "FERAL",
-    "TOTEM", "SIGIL", "GLYPH", "SCALE", "TALON",
-    "ABYSS", "SIEGE", "TRAPS", "GUARD", "FIEND",
-    "ELDER", "GRIME", "HAUNT", "MURKY", "SHARD",
-}
+-- WoW-themed 5-letter words (Fun 'n' Games' list)
+local WORDS = {}
+for w in ([[ABYSS ANVIL ARMOR BEAST BLADE BLOOD BRAWL CHAIN CHAOS CLOTH CROWN CRYPT DANCE DEATH DEMON DRUID
+    DWARF EARTH ELDER FEAST FERAL FIEND FLAME FLASK FORGE FROST GHOST GLYPH GNOME GOLEM GREED GRIME GUARD GUILD
+    HAUNT HEALS HEART HONOR LIGHT LUNAR MAGES MAGIC MIGHT MOUNT MURKY NIGHT PLATE POWER PRIDE QUEST RAIDS REALM
+    RELIC ROGUE RUNIC SCALE SCOUT SHADE SHARD SHIRE SIEGE SIGIL SKULL SOLAR SPELL STAFF STONE STORM SWORD TALON
+    THIEF TITAN TOTEM TOWER TRAPS TROLL VALOR WITCH WORLD WRATH ARROW CLOAK SPEAR WANDS BOOTS GLOVE CHEST HERBS
+    OGRES ELVES NAARU ROBES TRADE CRAFT TOMES ALTAR DRAKE WHELP HYDRA FOCUS TAUNT SPAWN BOARS FLASH GLEAM BRAVE
+    TORCH VAULT SNARE CURSE BLESS FAITH ROOTS GROVE MARSH SWAMP DUNES OASIS TUSKS HORDE ORDER BANES]]):gmatch("%a+") do
+    if #w == 5 then table.insert(WORDS, w) end
+end
+
+-- Saved stats: played, won, current and best streak.
+local function Stats()
+    HearthPhoneDB = HearthPhoneDB or {}
+    HearthPhoneDB.wordle = HearthPhoneDB.wordle or { played = 0, won = 0, streak = 0, best = 0 }
+    return HearthPhoneDB.wordle
+end
 
 local CORRECT_COLOR = {0.30, 0.55, 0.25}  -- Green
 local PRESENT_COLOR = {0.60, 0.55, 0.15}  -- Yellow
@@ -45,8 +45,32 @@ local keyStates = {}  -- letter -> "correct", "present", "absent", nil
 
 local UpdateDisplay, UpdateKeyboard
 
+-- From a shuffled bag (saved): no word comes again until every word has.
 local function PickWord()
-    targetWord = WORDS[math.random(#WORDS)]
+    local st = Stats()
+    if type(st.bag) ~= "table" or #st.bag == 0 then
+        st.bag = {}
+        for i, w in ipairs(WORDS) do st.bag[i] = w end
+        for i = #st.bag, 2, -1 do
+            local j = math.random(i)
+            st.bag[i], st.bag[j] = st.bag[j], st.bag[i]
+        end
+    end
+    targetWord = table.remove(st.bag)
+end
+
+-- A finished word: the stats and a line about them.
+local function Finish(won)
+    local st = Stats()
+    st.played = st.played + 1
+    if won then
+        st.won = st.won + 1
+        st.streak = st.streak + 1
+        st.best = math.max(st.best, st.streak)
+    else
+        st.streak = 0
+    end
+    return format("|cff888888Won %d/%d  Streak %d (best %d)|r", st.won, st.played, st.streak, st.best)
 end
 
 local function CheckGuess(guess)
@@ -121,7 +145,7 @@ local function SubmitGuess()
 
     if allCorrect then
         gameWon = true
-        msgFs:SetText("|cff44ff44Got it!|r")
+        msgFs:SetText("|cff44ff44Got it!|r  " .. Finish(true))
         return
     end
 
@@ -131,7 +155,7 @@ local function SubmitGuess()
 
     if currentRow > MAX_GUESSES then
         gameOver = true
-        msgFs:SetText("|cffff4444" .. targetWord .. "|r")
+        msgFs:SetText("|cffff4444" .. targetWord .. "|r  " .. Finish(false))
     end
 end
 
@@ -154,6 +178,9 @@ local function Backspace()
 end
 
 local function NewGame()
+    -- Giving up on a word in progress counts as a loss (no free re-rolls).
+    local started = targetWord ~= "" and not gameOver and not gameWon and (currentRow > 1 or currentCol > 1)
+    local lost = started and (targetWord .. "  " .. Finish(false)) or nil
     PickWord()
     currentRow = 1
     currentCol = 1
@@ -161,7 +188,7 @@ local function NewGame()
     gameWon = false
     guesses = { "" }
     wipe(keyStates)
-    msgFs:SetText("")
+    msgFs:SetText(lost and ("|cff888888The word was|r |cffff4444" .. lost .. "|r") or "")
 
     for r = 1, MAX_GUESSES do
         for c = 1, WORD_LEN do
@@ -342,13 +369,36 @@ function PhoneWordleGame:Init(parentFrame)
     local elf = enterLabel:GetFont()
     if elf then enterLabel:SetFont(elf, 8, "") end
     enterBtn:SetScript("OnClick", SubmitGuess)
+
+    -- Typing: letters, Backspace and Enter while Wordle is open (other
+    -- keys reach the game; nothing changes in combat).
+    local keys = { BACKSPACE = true, ENTER = true }
+    for i = 65, 90 do keys[string.char(i)] = true end
+    local keyFrame = CreateFrame("Frame", nil, parent)
+    keyFrame:SetAllPoints(parent)
+    ns.KeyEnable(keyFrame, false)
+    ns.OwnKeys(keyFrame, keys, function(key)
+        if key == "BACKSPACE" then Backspace()
+        elseif key == "ENTER" then SubmitGuess()
+        else TypeLetter(key) end
+    end)
+    PhoneWordleGame.keyFrame = keyFrame
 end
 
 function PhoneWordleGame:OnShow()
+    if PhoneWordleGame.keyFrame then ns.KeyEnable(PhoneWordleGame.keyFrame, true) end
     if not targetWord or targetWord == "" then
         NewGame()
     end
 end
 
 function PhoneWordleGame:OnHide()
+    if PhoneWordleGame.keyFrame then
+        ns.KeyEnable(PhoneWordleGame.keyFrame, false)
+        ns.KeyProp(PhoneWordleGame.keyFrame, true)
+    end
 end
+
+-- (for the tests)
+PhoneWordleGame._test = { New = function() NewGame() end, Type = function(l) TypeLetter(l) end,
+    Enter = function() SubmitGuess() end, word = function() return targetWord end, WORDS = WORDS, Stats = Stats }
