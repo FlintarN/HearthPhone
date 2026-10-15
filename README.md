@@ -33,20 +33,20 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 - **Wowstagram** — only with the [Wowstagram](https://github.com/FlintarN/wowstagram) addon installed (the icon hides otherwise). Wowstagram at phone size: a scrolling feed of 3D pictures (Home / Guild / Following), likes (double-click a picture), comments, profiles with a picture grid and Follow, and a quick Create (you in your current outfit, with pose, framing, background, filter and caption). The full Studio opens in Wowstagram's own window
 
 ### Games
-- **Snake** — Classic snake game
-- **Tetris** — Falling block puzzle
-- **Tic-Tac-Toe** — Multiplayer, challenge friends
-- **Battleship** — Multiplayer naval warfare
-- **Candy Crush** — Match-3 puzzle
+- **Snake** — Classic snake: speeds up as it grows, quick double turns, pause (P), best score
+- **Tetris** — By the official rules: 7-bag, SRS rotation both ways (Up/X, Z), hold (C), lock delay, ghost piece, T-spins, back-to-backs, combos, levels, pause (P), best score
+- **Tic-Tac-Toe** — Challenge friends, or the computer (Easy or Hard); score line per opponent
+- **Battleship** — Challenge friends or the computer; boards are sealed at Ready and checked at the end, so nobody can lie about hits
+- **Candy Crush** — Match-3 with levels, blockers and bombs (swap a bomb to set it off; bombs chain)
 - **2048** — Sliding number tiles
-- **Minesweeper** — Flag the mines
+- **Minesweeper** — Safe first click, chording (click a number with its flags placed), best time
 - **Flappy Bird** — Tap to fly through pipes
-- **Wordle** — Daily word guessing game
-- **Angry Birds** — Slingshot physics game
-- **Space Invaders** — Retro arcade shooter
+- **Wordle** — Type or click; WoW-themed words that don't repeat until all have been played; wins and streaks
+- **Angry Birds** — Slingshot physics: towers collapse, five layouts, bonus for birds left
+- **Space Invaders** — Retro arcade shooter with waves, best score
 - **Temple Run** — Endless runner
 - **Subway Surfers** — Lane-dodge runner
-- **Agar.io** — Multiplayer blob eating game (syncs with players on your realm and faction)
+- **Agar.io** — Multiplayer blob eating game (players on your realm and faction); practice bots when nobody else is there
 - **Survivor** — Top-down roguelike shooter with WASD movement, mouse aiming, wave-based spawning, 3 monster types, and loot power-ups
 - **Tower Defense** — Grid-based TD with 3 tower types (Arrow, Cannon, Ice), upgrades, AoE splash, and cubic HP scaling
 
@@ -74,6 +74,7 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 - Notification banners with click-to-open routing
 - Settings app with display, sound, security, and wallpaper options
 - Multiplayer games and social features sync via hidden addon channels
+- Games only take their own keys while open (chat and movement keep working), and never touch the keyboard in combat
 - Cross-realm friend calling and presence detection via BNet
 - Persistent data saved across sessions (highscores, notes, posts, gallery images, app layout)
 

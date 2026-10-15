@@ -73,6 +73,14 @@ An entry in `apps` (HearthPhone.lua) can have `requires = function() ... end`. A
 - `RefreshPictures()` after the phone's scale changes (hooked on `HearthPhoneFrame:SetScale`).
 - Tests load the real Wowstagram (from `../Wowstagram`) next to HearthPhone in the same simulated client; skipped when it isn't there.
 
+## Games
+
+- Keys: `ns.OwnKeys(frame, keysSet, down, up)` takes only the game's keys, only while held; `ns.KeyEnable`/`ns.KeyProp` do nothing in combat; override bindings go through `ns.Bind`/`ns.Unbind` (cleared after combat if they couldn't be in it).
+- Loops: cap dt at 0.1 and run every timed step in a `while` (not `if`), or the game slows down on slow machines.
+- Delayed steps (C_Timer) belong to one board/level: a generation counter makes old ones do nothing after Reset or a new level (Candy Crush, Angry Birds).
+- Multiplayer: check every incoming message against the state (phase, turn, range, already done); answer a repeated request with the same answer; resend what got no answer (Battleship). Keep under WoW's send limit (Agar.io: 3 prefixes in turn, latest position only).
+- Each game has a `_test` table for dev/run.mjs.
+
 ## Lessons
 
 - A post counts as **new** (6 a minute) only when it's from its author, unseen, and under 10 minutes old (`S.FRESH`). Otherwise the author answering a hello with 15 of their own posts would lose 9 of them at every receiver. (Wowstagram counts every own post as new; worth porting there.)

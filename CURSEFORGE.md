@@ -15,20 +15,20 @@ Works on **Retail** and **WoW Forever** (two-word names and all). Apps a game ca
 - **Wowstagram** — if you also have the Wowstagram addon: its feed of 3D pictures on your phone, scrolling, with likes, comments, profiles and a quick selfie. Hidden when Wowstagram isn't installed
 
 ### Games
-- **Snake** — Classic snake
-- **Tetris** — Falling block puzzle
-- **Tic-Tac-Toe** — Multiplayer, challenge friends
-- **Battleship** — Multiplayer naval warfare
+- **Snake** — Classic snake, speeds up as it grows
+- **Tetris** — By the official rules: hold, SRS rotation, lock delay, T-spins
+- **Tic-Tac-Toe** — Challenge friends or the computer (Easy/Hard)
+- **Battleship** — Challenge friends or the computer; sealed boards keep it honest
 - **Candy Crush** — Match-3 puzzle
 - **2048** — Sliding number tiles
-- **Minesweeper** — Flag the mines
+- **Minesweeper** — Flag the mines, chording, best time
 - **Flappy Bird** — Tap to fly through pipes
-- **Wordle** — Daily word guessing
-- **Angry Birds** — Slingshot physics
+- **Wordle** — WoW words, type or click, streaks
+- **Angry Birds** — Slingshot physics with collapsing towers
 - **Space Invaders** — Retro arcade shooter
 - **Temple Run** — Endless runner
 - **Subway Surfers** — Lane-dodge runner
-- **Agar.io** — Multiplayer blob eating (syncs with players on your realm and faction)
+- **Agar.io** — Multiplayer blob eating on your realm, with practice bots when you're alone
 - **Survivor** — Top-down roguelike shooter with WASD movement, mouse aiming, waves, loot power-ups
 - **Tower Defense** — Grid-based TD with 3 tower types, upgrades, AoE splash, and escalating difficulty
 

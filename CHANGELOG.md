@@ -11,10 +11,30 @@
 - **Compact Frame** (Settings > Display): trims the top and bottom of the phone so it fits your UI better. The screen stays the same size.
 
 ### Changed
+- **Games, after a review against Flintar's Fun 'n' Games:**
+  - Tetris follows the official rules: 7-bag, SRS rotation both ways with wall kicks, hold (C/Shift), lock delay, the real speed curve, T-spins, back-to-backs, combos, pause (P), best score.
+  - Tic-Tac-Toe: play the computer on Easy or Hard (it starts every other game); a score line per opponent.
+  - Battleship: boards are sealed at Ready and checked at the end ("Their board checks out"); a smarter computer; rematches alternate who fires first.
+  - Agar.io: grows by area and shows mass; smooth movement of other players; practice bots while you're alone.
+  - Candy Crush: swapping a bomb sets it off; bombs chain; a bomb from a match of 4 lands where you swapped.
+  - Minesweeper: chording; the mines are flagged when you win; best time.
+  - Snake: speeds up as it grows; quick double turns; pause (P); best score.
+  - Wordle: type with the keyboard; a bigger word list that doesn't repeat until all words are played; wins and streaks; giving up counts as a loss.
+  - Flappy Bird: a fixed gap (it used to shrink to near impossible), a snappier jump, a fairer hitbox.
+  - Space Invaders: only the lowest alien in a column shoots; landing ends the game; a moment of safety after a hit; best score.
+  - Angry Birds: towers collapse when you knock out their support; five layouts; a bonus for birds left.
 - **Social is rebuilt on Wowstagram's network.** Only the author can edit or delete a post or comment, and that's checked for every message. Posts passed on by others are checked with their author, and anyone caught faking is shut out. Logging in no longer makes everyone online answer at once (about three do), long posts aren't cut off, and messages stay under WoW's send limit instead of being dropped. Your old posts, comments and bio come along. Players on older HearthPhone versions are on the old network and won't see new posts until they update.
 - **Phone:** the Dial page and call screen now say plainly that calls are roleplay only, with no audio (addons can't start voice chat). For real voice, group up and use party voice chat.
 
 ### Fixed
+- Tetris, Snake and Space Invaders no longer take every key while open (chat and movement work), and no game touches the keyboard in combat.
+- Space Invaders runs at the same speed on slow and fast machines.
+- Angry Birds: a hit counts once (not once per frame); levels can't skip twice.
+- Candy Crush: Reset or the next level stops the old board's cascade; a stuck board always gets a move after the shuffle.
+- Minesweeper: the clock keeps going after closing and reopening the app.
+- Battleship: shots out of turn or off the board are ignored; a shot that got lost is fired again.
+- Tic-Tac-Toe: moves out of turn are ignored; a timed-out challenge is cancelled on both sides.
+- Agar.io: positions no longer go over WoW's send limit; "I ate you" is only believed from a bigger player close by.
 - Messages: whispers with players on other realms go to the right person, and your sent whispers land in the conversation you typed them in (no more duplicate conversations for the same player).
 - Same-named players on different realms are no longer mixed up (calls, game challenges, your own messages in group chats).
 - Battle.net friends playing another game no longer show as callable or whisperable.
