@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua', 'Apps/PhoneAngryBirds.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -752,6 +752,56 @@ await A.run(`
   check(not G.me.alive, "a big blob next to me that says it ate me (in its position update): eaten")
 `);
 
+section('Angry Birds: levels stand, one hit per touch, collapse, clear once');
+await A.run(`
+  local B = PhoneAngryBirdsGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneAngryBirdsGame:Init(page)
+  PhoneAngryBirdsGame:OnShow()
+  local stable = true
+  for l = 1, 5 do
+    B.Build(l)
+    if B.Settle() then stable = false print("   level " .. l .. " moved") end
+  end
+  check(stable, "all five layouts stand on their own")
+  B.Build(1)
+  check(B.state().birds == math.min(5, #B.pigs + 1), "birds: one more than the pigs")
+  -- A fast bird inside a plank: one hit, however many frames it overlaps
+  local b = B.blocks[1]
+  local hp = b.hp
+  B.shoot(b.x, b.y + b.h / 2, 300, 0)
+  B.Collide() B.Collide() B.Collide()
+  check(b.hp == hp - 1, "a block takes one hit per touch, not one per frame")
+  -- A slow bird bounces off
+  b.touching = nil
+  B.shoot(b.x, b.y + b.h / 2, 40, 0)
+  B.Collide()
+  check(b.hp == hp - 1, "a slow bird doesn't break it")
+  -- Knock out both pillars: the roof and its pig fall
+  B.Build(1)
+  local roof = B.blocks[4]
+  local roofY = roof.y
+  B.blocks[2].hp, B.blocks[3].hp = 0, 0
+  B.Settle()
+  check(roof.y < roofY, "a plank without support falls")
+  -- Clear the level: bonus once, next level once
+  B.Reset()
+  for _, pg in ipairs(B.pigs) do pg.hp = 0 end
+  local before = B.state().score
+  B.Landed()
+  B.Landed()
+  check(B.state().score > before and B.state().cleared, "clearing pays a bonus for the birds left")
+  Advance(2)
+  check(B.state().level == 2, "and goes up one level, not two: " .. B.state().level)
+  -- Reset right after a clear: the old timer doesn't change the new game
+  for _, pg in ipairs(B.pigs) do pg.hp = 0 end
+  B.Landed()
+  B.Reset()
+  Advance(2)
+  check(B.state().level == 1, "Reset stops the level-clear timer")
+`);
+
 section('Wowstagram app: hidden without Wowstagram');
 await A.run(`
   check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
@@ -870,7 +920,7 @@ if (!WG_FILES) {
 
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 
