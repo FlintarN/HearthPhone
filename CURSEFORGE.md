@@ -10,6 +10,7 @@ Type `/phone` to open it.
 - **Messages** — Guild, Party, Raid, Instance chat and whispers in one unified inbox
 - **Phone** — Ring a friend and they get a popup on their phone. Roleplay only: there is no audio (addons can't start voice chat) — for real voice, group up and use party voice chat
 - **Social Network** — Twitter/Reddit-style feed with posts, comments, likes, emoji, @mentions, and profiles. A **Realm** feed for HearthPhone users on your realm and faction, and a **Guild** feed for your guildmates on any realm, either faction (with guild-only posts). Only you can edit or delete your own posts
+- **Wowstagram** — if you also have the Wowstagram addon: its feed of 3D pictures on your phone, scrolling, with likes, comments, profiles and a quick selfie. Hidden when Wowstagram isn't installed
 
 ### Games
 - **Snake** — Classic snake

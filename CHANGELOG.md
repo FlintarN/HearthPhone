@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Wowstagram app** (only when the Wowstagram addon is installed; the icon hides otherwise). A scrolling feed of 3D pictures (Home, Guild, Following), double-click to like, comments, profiles with a picture grid and Follow, and a quick Create: you in your current outfit, with pose, framing, background, filter, caption and Guild only. Edits and the full Studio open in Wowstagram's window.
 - **Social: Guild feed.** A Guild tab next to Realm shows posts from your guildmates, on any realm and either faction. A **Guild only** switch on New Post keeps a post (and its likes and comments) inside your guild.
 - **Social: likes.** Like a post from its page; the feed shows comment and like counts.
 - **Social: notifications** when someone comments on or likes your post (as well as @mentions).

@@ -28,6 +28,7 @@ A smartphone addon for World of Warcraft. Gives your character a fully functiona
   - **Guild** — posts from your guildmates, on any realm and either faction. Flip **Guild only** when posting and only your guild ever sees it
   - Notifications when someone comments on or likes your post, or @mentions you
   - Only you can edit or delete your posts and comments; HearthPhone checks this for every message, and anyone caught faking posts is shut out
+- **Wowstagram** — only with the [Wowstagram](https://github.com/FlintarN/wowstagram) addon installed (the icon hides otherwise). Wowstagram at phone size: a scrolling feed of 3D pictures (Home / Guild / Following), likes (double-click a picture), comments, profiles with a picture grid and Follow, and a quick Create (you in your current outfit, with pose, framing, background, filter and caption). The full Studio opens in Wowstagram's own window
 
 ### Games
 - **Snake** — Classic snake game
@@ -87,6 +88,8 @@ Place `.png`, `.tga`, or `.blp` image files in the `HearthPhone/Gallery/` folder
 HearthPhone uses hidden addon message channels for multiplayer features:
 - `HearthPhoneSocial` channel + `GUILD` — Social network (prefixes `HPSocial`, `HPSocial2`..`4`). The same network rules as [Wowstagram](https://github.com/FlintarN/wowstagram); details in `dev/NOTES.md`
 - `xtHearthAgar` — Agar.io game state
+
+The Wowstagram app uses Wowstagram's public `WowstagramAPI` (version 1) and stores nothing itself.
 
 Tests: `node dev/run.mjs` runs simulated players through the Social network (posting, syncing, forgeries, guild, WoW Forever names).
 

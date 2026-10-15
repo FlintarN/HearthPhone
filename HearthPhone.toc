@@ -4,6 +4,7 @@
 ## Author: FlintarN
 ## Version: 0.1
 ## SavedVariables: HearthPhoneDB WowSoFitDB
+## OptionalDeps: Wowstagram
 
 Core\Init.lua
 Core\Net.lua
@@ -42,4 +43,5 @@ Apps\PhoneCall.lua
 Apps\WowSoFit.lua
 Apps\PhoneRoguelike.lua
 Apps\PhoneTowerDefense.lua
+Apps\PhoneWowstagram.lua
 HearthPhone.lua

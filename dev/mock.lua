@@ -443,3 +443,9 @@ C_FriendList.ShowFriends = function() end
 
 -- HearthPhone: WoW adds trim to strings.
 string.trim = function(s) return strtrim(s) end
+-- Scroll frames remember their child and position.
+local _methods = getmetatable(CreateFrame("Frame")).__index
+function _methods:SetScrollChild(c) self._scrollChild = c end
+function _methods:GetScrollChild() return self._scrollChild end
+function _methods:SetVerticalScroll(y) self._scroll = y end
+function _methods:GetVerticalScroll() return self._scroll or 0 end

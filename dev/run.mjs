@@ -11,7 +11,13 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneSocial.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua'];
+// Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
+const WG = join(addon, '..', 'Wowstagram');
+let WG_FILES = null;
+try {
+  WG_FILES = readFileSync(join(WG, 'Wowstagram.toc'), 'utf8').split(/\r?\n/).filter(l => l.trim() && !l.startsWith('##'));
+} catch { WG_FILES = null; }
 const factory = new LuaFactory();
 
 let failures = 0, passes = 0;
@@ -20,7 +26,7 @@ const players = [];
 // realm: the player's realm. game: 'retail' (Name-Realm ids) or 'forever'
 // (no realms: ids are names, "First Last"). guild: players in the same one
 // hear each other on GUILD. old: an old HearthPhoneDB.social to migrate.
-async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = null, roster = [], old = null } = {}) {
+async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = null, roster = [], old = null, wowstagram = false } = {}) {
   const lua = await factory.createEngine();
   lua.global.set('PLAYER_NAME', name);
   lua.global.set('REALM_NAME', realm);
@@ -48,6 +54,16 @@ async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = nu
       rawset(t, k, v)
     end })
   `);
+  if (wowstagram) {
+    // Wowstagram loads first (HearthPhone's OptionalDeps), with its own namespace.
+    await lua.doString('wgns = {} WowstagramDB = { v1 = true, demo = false }');
+    for (const file of WG_FILES) {
+      lua.global.set('__SRC', readFileSync(join(WG, file.replace(/\\/g, '/')), 'utf8'));
+      lua.global.set('__NAME', 'WG/' + file);
+      await lua.doString(`local fn, err = load(__SRC, "@" .. __NAME) if not fn then error(err) end fn("Wowstagram", wgns)`);
+    }
+    await lua.doString('Fire("ADDON_LOADED", "Wowstagram")');
+  }
   if (old) {
     lua.global.set('__old', JSON.stringify(old));
     await lua.doString(`HearthPhoneDB = { social = ${toLua(old)} }`);
@@ -76,6 +92,9 @@ async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = nu
     Fire("PLAYER_LOGIN")
     PAGE = CreateFrame("Frame", nil, UIParent)
     PhoneSocialApp:Init(PAGE)
+    WGPAGE = CreateFrame("Frame", nil, UIParent)
+    WGPAGE:SetSize(189, 274)
+    PhoneWowstagramApp:Init(WGPAGE)
     Fire("GUILD_ROSTER_UPDATE")
     Fire("PLAYER_ENTERING_WORLD", true, false)
   `);
@@ -337,9 +356,125 @@ await G.run(`
   check(#NOTES >= 1, "a two-word @mention notifies")
 `);
 
+section('Wowstagram app: hidden without Wowstagram');
+await A.run(`
+  check(not PhoneWowstagramApp.Available(), "no Wowstagram: the app says it isn't available")
+  PhoneWowstagramApp:OnShow()
+  check(#(WGPAGE._children or {}) == 0, "and draws nothing")
+`);
+
+if (!WG_FILES) {
+  console.log('  (Wowstagram not found next to HearthPhone: its app tests are skipped)');
+} else {
+  section('Wowstagram app: posting from the phone');
+  const W1 = await Player('Wren', { realm: 'Argent Dawn', wowstagram: true });
+  const W2 = await Player('Wade', { realm: 'Argent Dawn', wowstagram: true });
+  await Tick(1, 12);
+  await W1.run(`
+    check(PhoneWowstagramApp.Available(), "with Wowstagram the app is there")
+    PhoneWowstagramApp:OnShow()
+    check(#WowstagramAPI.Feed() == 0, "an empty feed to start")
+  `);
+  // Create: you as you are now, then Share.
+  await W1.run(`
+    -- (the + button)
+    local bar = WGPAGE._children[1]
+    local plus
+    for _, c in ipairs(bar._children or {}) do if c.fs and c.fs:GetText() == "+" then plus = c end end
+    check(plus ~= nil, "the + button is there")
+    plus._scripts.OnClick(plus)
+  `);
+  await Tick(0.5, 6);
+  await W1.run(`
+    -- Find the Share button and a caption box on the create page.
+    local function Find(frame, test, depth)
+      if test(frame) then return frame end
+      if (depth or 0) > 8 then return nil end
+      for _, c in ipairs(frame._children or {}) do
+        local hit = Find(c, test, (depth or 0) + 1)
+        if hit then return hit end
+      end
+    end
+    local share = Find(WGPAGE, function(f) return f.fs and f.fs.GetText and f.fs:GetText() == "Share" and f:IsShown() end)
+    check(share and share:IsEnabled(), "Share is usable once your outfit is read")
+    local caption = Find(WGPAGE, function(f) return f._kind == "EditBox" and f:IsShown() and f._points and f._points.TOPLEFT and f._points.TOPLEFT[2] == 10 end)
+    if caption then caption:SetText("From my phone #hearthphone") end
+    share._scripts.OnClick(share)
+    local feed = WowstagramAPI.Feed()
+    check(#feed == 1 and feed[1].author == WowstagramAPI.Me(), "the picture is posted as me")
+    check(caption ~= nil and feed[1].caption == "From my phone #hearthphone", "with the caption")
+  `);
+  await Tick(1, 4);
+  await W2.run(`
+    PhoneWowstagramApp:OnShow()
+    local feed = WowstagramAPI.Feed()
+    check(#feed == 1 and feed[1].author == "Wren-ArgentDawn", "the other phone gets it over the network")
+  `);
+
+  section('Wowstagram app: the feed scrolls');
+  // A few more pictures, then scroll the phone's feed.
+  for (let i = 0; i < 4; i++) {
+    await W1.run(`WowstagramAPI.CurrentOutfitLook(function(s) WowstagramAPI.Post(s, "pic ${i}") end)`);
+    await Tick(15, 1);
+  }
+  await Tick(1, 4);
+  await W2.run(`
+    PhoneWowstagramApp:OnShow()
+    check(#WowstagramAPI.Feed() == 5, "five pictures in the feed: " .. #WowstagramAPI.Feed())
+    -- The scroller: rows exist only for what's in view, filled with cards.
+    local function Find(frame, test, depth)
+      if test(frame) then return frame end
+      if (depth or 0) > 12 then return nil end
+      for _, c in ipairs(frame._children or {}) do
+        local hit = Find(c, test, (depth or 0) + 1)
+        if hit then return hit end
+      end
+    end
+    local view = Find(WGPAGE, function(f) return f._kind == "ScrollFrame" and f:IsShown() end)
+    check(view ~= nil, "the feed is a scroll frame")
+    local function Rows()
+      local n, first = 0, nil
+      for _, row in ipairs(view._scrollChild and view._scrollChild._children or {}) do
+        if row:IsShown() and row.card and row.card.post then
+          n = n + 1
+          first = first or row.card.post
+        end
+      end
+      return n
+    end
+    local before = Rows()
+    check(before >= 1 and before <= 3, "only the rows in view are filled: " .. before)
+    -- Scroll down with the wheel and let it glide.
+    view._scripts.OnMouseWheel(view, -1)
+    view._scripts.OnMouseWheel(view, -1)
+    for _, c in ipairs(view._children or {}) do if c._scripts.OnUpdate then Pump(c, 2) end end
+    local y = view._scroll or 0
+    check(y > 0, "the wheel scrolls the feed smoothly: " .. tostring(y))
+  `);
+
+  section('Wowstagram app: like and comment from the phone');
+  await W2.run(`
+    local post = WowstagramAPI.Feed()[1]
+    WowstagramAPI.Like(post.id, true)
+    WowstagramAPI.Comment(post.id, "Nice look!")
+    WG_ID = post.id
+  `);
+  await Tick(1, 4);
+  await W1.run(`
+    local post
+    for _, p in ipairs(WowstagramAPI.Feed()) do if p.author == WowstagramAPI.Me() then post = p break end end
+    local liked = false
+    for _, p in ipairs(WowstagramAPI.List("all")) do if WowstagramAPI.Likes(p) > 0 then liked = true end end
+    check(liked, "the like arrives on the author's phone")
+    local commented = false
+    for _, p in ipairs(WowstagramAPI.List("all")) do if #WowstagramAPI.Comments(p) > 0 then commented = true end end
+    check(commented, "and the comment")
+  `);
+}
+
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

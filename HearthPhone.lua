@@ -42,6 +42,13 @@ local apps = {
         page = "social",
     },
     {
+        -- Only with the Wowstagram addon installed (it hides otherwise)
+        label = "Wowstagram",
+        texture = "Interface\\AddOns\\Wowstagram\\Art\\Logo",
+        page = "wowstagram",
+        requires = function() return PhoneWowstagramApp and PhoneWowstagramApp.Available() end,
+    },
+    {
         label = "Music",
         texture = "Interface\\Icons\\INV_Misc_Drum_01",
         page = "music",
@@ -376,7 +383,7 @@ MakeAppPage("timer"); MakeAppPage("calendar"); MakeAppPage("dpsmeter")
 MakeAppPage("camera"); MakeAppPage("gallery"); MakeAppPage("battleship")
 MakeAppPage("toys"); MakeAppPage("social"); MakeAppPage("agario")
 MakeAppPage("settings"); MakeAppPage("phone"); MakeAppPage("roguelike")
-MakeAppPage("towerdefense")
+MakeAppPage("towerdefense"); MakeAppPage("wowstagram")
 
 -- Map page names to app objects for OnShow/OnHide
 pg.appMap = {
@@ -392,6 +399,7 @@ pg.appMap = {
     gallery = PhoneGalleryApp, settings = PhoneSettingsApp,
     roguelike = PhoneRoguelikeGame,
     towerdefense = PhoneTowerDefenseGame,
+    wowstagram = PhoneWowstagramApp,
 }
 
 -- Multi-page home screen state
@@ -1468,8 +1476,23 @@ initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
     self:UnregisterAllEvents()
 
-    -- Load or build layout
+    -- Apps that need another addon (Wowstagram): off the phone when it isn't
+    -- there. Their slot is freed; they come back in a free slot when it is.
     HearthPhoneDB = HearthPhoneDB or {}
+    for i = #apps, 1, -1 do
+        local app = apps[i]
+        if app.requires and not app.requires() then
+            table.remove(apps, i)
+            home.appByPage[app.page] = nil
+            for _, pageSlots in ipairs(HearthPhoneDB.appLayout or {}) do
+                for si, key in pairs(pageSlots) do
+                    if key == app.page then pageSlots[si] = nil end
+                end
+            end
+        end
+    end
+
+    -- Load or build layout
     if not HearthPhoneDB.appLayout then
         HearthPhoneDB.appLayout = BuildDefaultLayout()
     end

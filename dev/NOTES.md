@@ -15,6 +15,7 @@ Not shipped (`.pkgmeta` ignores `dev/`).
 | `Core\Net.lua` | Addon messages, copied from Wowstagram (which took it from Flintar's Fun 'n' Games): chunks, WoW's per-prefix send limit, sender ids written into each message, per-sender rate limits. Channel `HearthPhoneSocial`, prefixes `HPSocial`, `HPSocial2`..`4`, `Net.PROTO = 1` |
 | `Core\Social.lua` | A text-only cut of Wowstagram's `Core\Social.lua`: posts, comments, likes, profiles, the hello and sync, tombstones, vouching, strikes |
 | `Apps\PhoneSocial.lua` | The phone screens only. They read `ns.Social` and redraw on `ns.OnChange` |
+| `Apps\PhoneWowstagram.lua` | Wowstagram at phone size, all through `WowstagramAPI` (v1). Pages: feed, post, comments, person, create. Built on first open; nothing stored |
 | `HearthPhone.lua`, `Apps\Phone*.lua` | The phone and the other apps (globals, older style) |
 
 ## Player ids
@@ -38,6 +39,18 @@ Everything goes out on the realm channel and `GUILD` (a guild-only post only on 
 | `V` / `W` | checks / answers | Whispers: vouching for posts, comments and likes passed on by someone else |
 
 Rate limits per sender per minute (`S.RATE`): 6 new posts, 60 passed-on or older posts, 20 comments, 40 likes, 30 deletes, 6 profiles, 4 hellos.
+
+## Apps that need another addon
+
+An entry in `apps` (HearthPhone.lua) can have `requires = function() ... end`. At login, an app whose `requires` is false is taken off the phone (its layout slot freed); when it's true again, the usual "missing app" pass puts it back in a free slot. Wowstagram is in `## OptionalDeps`, so it loads first and `WowstagramAPI` exists by then.
+
+### Wowstagram app
+
+- Pictures are 3D models: a scroll frame doesn't clip them. Every scrolling list with pictures uses Wowstagram's Scroller (`API.NewScroller`): rows only for what's in view, each picture in `row.pics` with `pic.rowY` (its distance from the row's top), cropped at the edges. Never page-flip (user's wish).
+- The single-post page is the same card in a one-row scroller. Comments are text, so a normal scroll frame is fine there.
+- Create starts fresh every time from `API.CurrentOutfitLook`, as Wowstagram's does.
+- `RefreshPictures()` after the phone's scale changes (hooked on `HearthPhoneFrame:SetScale`).
+- Tests load the real Wowstagram (from `../Wowstagram`) next to HearthPhone in the same simulated client; skipped when it isn't there.
 
 ## Lessons
 
