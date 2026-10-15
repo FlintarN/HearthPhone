@@ -1,0 +1,46 @@
+# HearthPhone developer notes
+
+Not shipped (`.pkgmeta` ignores `dev/`).
+
+## Working on it
+
+- Tests: `node dev/run.mjs` runs simulated players (wasmoon + `dev/mock.lua`, both copied from Wowstagram) through the Social network: posting, comments, likes, forgeries, the guild feed, a late joiner's sync, migration from the old Social app, and WoW Forever names.
+- `dev/wowstagram-api-request.md`: what HearthPhone asked Wowstagram to expose (`WowstagramAPI`) for the Wowstagram phone app.
+
+## Architecture
+
+| File | Role |
+| --- | --- |
+| `Core\Init.lua` | The shared namespace (`local _, ns = ...` in any HearthPhone file): player ids (`ns.Id`, `ns.Me`, `ns.Display`, `ns.FOREVER`), event bus (`ns.On`), change bus (`ns.Changed` / `ns.OnChange`), the Social network's saved data (`HearthPhoneDB.socialNet`, per character `ns.my`) |
+| `Core\Net.lua` | Addon messages, copied from Wowstagram (which took it from Flintar's Fun 'n' Games): chunks, WoW's per-prefix send limit, sender ids written into each message, per-sender rate limits. Channel `HearthPhoneSocial`, prefixes `HPSocial`, `HPSocial2`..`4`, `Net.PROTO = 1` |
+| `Core\Social.lua` | A text-only cut of Wowstagram's `Core\Social.lua`: posts, comments, likes, profiles, the hello and sync, tombstones, vouching, strikes |
+| `Apps\PhoneSocial.lua` | The phone screens only. They read `ns.Social` and redraw on `ns.OnChange` |
+| `HearthPhone.lua`, `Apps\Phone*.lua` | The phone and the other apps (globals, older style) |
+
+## Player ids
+
+Retail: `Name-Realm`, realm without spaces or dashes (`Bob-ArgentDawn`). WoW Forever (interface version under 100000): the name alone, two words (`First Last`), because Forever has no realms. Build ids from parts (`ns.Id(name, realm)`, `ns.UnitId(unit)`). Never split a name at a space; on Retail only at the LAST dash. Show names with `ns.Display(id)`, which hides your own realm.
+
+## Social wire messages
+
+Everything goes out on the realm channel and `GUILD` (a guild-only post only on `GUILD`). Doubles are ignored on arrival. The Guild feed is posts whose author is on your guild roster. Fields are separated by `\031`.
+
+| Cmd | Data | Notes |
+| --- | --- | --- |
+| `P` | id, author, class, t, edited, text, likes (`name=t,...`), comments, share (`g`) | A new post, an edit, or a sync (field 8: the latest 20 comments, `author\030class\030t\030edited\030text` joined by `\029`) |
+| `C` | postId, author, class, t, edited, text | A comment or a comment edit. Keyed by (author, t) |
+| `L` | postId, name, t | Like if t > 0, unlike if t < 0; the bigger \|t\| wins. Only the liker sends it |
+| `D` | postId, deletedAt | Delete a post (only from its author) |
+| `X` | postId, author, t, deletedAt | Delete a comment (only from its writer) |
+| `R` | class, race, level, guild, bio, t | A profile; the sender is the owner |
+| `Q` | — | Whisper: "send me your profile" |
+| `H` | newest post time | Hello. About `S.ANSWERERS` (3) people answer, with up to 15 posts and recent deletions |
+| `V` / `W` | checks / answers | Whispers: vouching for posts, comments and likes passed on by someone else |
+
+Rate limits per sender per minute (`S.RATE`): 6 new posts, 60 passed-on or older posts, 20 comments, 40 likes, 30 deletes, 6 profiles, 4 hellos.
+
+## Lessons
+
+- A post counts as **new** (6 a minute) only when it's from its author, unseen, and under 10 minutes old (`S.FRESH`). Otherwise the author answering a hello with 15 of their own posts would lose 9 of them at every receiver. (Wowstagram counts every own post as new; worth porting there.)
+- Show raw text in an edit box (emoji shortcodes), never the drawn text with `|T` codes: saving would strip the `|` and store junk.
+- New data redraws the open page, except while you're editing a comment in place (`PhoneSocialApp:PostDetailBusy`).

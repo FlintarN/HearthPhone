@@ -92,7 +92,7 @@ local function UpdateCallUI()
 
     ShowCallView()
 
-    if channelFs then channelFs:SetText("|cff666666Voice chat not available via addons|r") end
+    if channelFs then channelFs:SetText("|cff666666Roleplay call - no audio|r") end
 
     if callState == "calling" then
         targetFs:SetText("|cffffffff" .. (callTarget or "???") .. "|r")
@@ -113,7 +113,7 @@ local function UpdateCallUI()
         statusFs:SetText("|cff44ff44 Connected|r")
         timerFs:SetText("|cffaaaaaa" .. FormatTime(callTimer) .. "|r")
         if channelFs then
-            channelFs:SetText("|cff666666Voice chat not available via addons|r")
+            channelFs:SetText("|cff666666Roleplay call - no audio|r")
         end
         if answerBtn then answerBtn:Hide() end
         if declineBtn then declineBtn:Hide() end
@@ -506,7 +506,7 @@ function PhoneCallApp:Init(parentFrame)
     dialHint:SetPoint("RIGHT", dialPage, "RIGHT", -8, 0)
     dialHint:SetJustifyH("LEFT")
     dialHint:SetWordWrap(true)
-    dialHint:SetText("|cff666666Both players need HearthPhone.\nVoice chat must be enabled.|r")
+    dialHint:SetText("|cff666666Both players need HearthPhone.\nCalls are roleplay only - there is no audio (addons cannot start voice chat). For real voice, group up and use party voice chat.|r")
     local dhf = dialHint:GetFont()
     if dhf then dialHint:SetFont(dhf, 8, "") end
 
@@ -771,7 +771,7 @@ SlashCmdList["PHONECALL"] = function(input)
     StartCall(input)
 end
 
--- /calldemo - Demo outgoing call: creates a voice channel and joins it so you can verify it works
+-- /calldemo - Demo outgoing call: rings and auto-connects after 3 seconds
 SLASH_PHONECALLDEMO1 = "/calldemo"
 SlashCmdList["PHONECALLDEMO"] = function()
     if callState ~= "idle" then

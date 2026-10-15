@@ -8,8 +8,8 @@ Type `/phone` to open it.
 
 ### Communication
 - **Messages** — Guild, Party, Raid, Instance chat and whispers in one unified inbox
-- **Phone** — Ring a friend and they get a popup on their phone
-- **Social Network** — Twitter/Reddit-style feed with posts, comments, emoji reactions, @mentions, and profiles. Syncs with other HearthPhone users on your realm and faction
+- **Phone** — Ring a friend and they get a popup on their phone. Roleplay only: there is no audio (addons can't start voice chat) — for real voice, group up and use party voice chat
+- **Social Network** — Twitter/Reddit-style feed with posts, comments, likes, emoji, @mentions, and profiles. A **Realm** feed for HearthPhone users on your realm and faction, and a **Guild** feed for your guildmates on any realm, either faction (with guild-only posts). Only you can edit or delete your own posts
 
 ### Games
 - **Snake** — Classic snake
@@ -45,6 +45,7 @@ Type `/phone` to open it.
 ## Features
 
 - Draggable phone with realistic bezel
+- Compact frame option (Settings > Display) trims the top and bottom bezel to fit your UI better
 - Lock screen with PIN code
 - Multi-page home screen with swipe navigation
 - App reordering with iOS-style edit mode

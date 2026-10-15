@@ -5,6 +5,9 @@
 ## Version: 0.1
 ## SavedVariables: HearthPhoneDB WowSoFitDB
 
+Core\Init.lua
+Core\Net.lua
+Core\Social.lua
 Apps\PhoneFriends.lua
 Apps\PhoneGameChallenge.lua
 Apps\PhoneSnake.lua

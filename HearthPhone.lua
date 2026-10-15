@@ -9,6 +9,12 @@ local BEZEL_INSET_RIGHT = 10 * (PHONE_WIDTH / 256)
 local BEZEL_INSET_TOP = 60 * (PHONE_HEIGHT / 512)
 local BEZEL_INSET_BOTTOM = 50 * (PHONE_HEIGHT / 512)
 
+-- Bezel texture rows: top bezel 0-60, screen opening 60-460, bottom bezel 460-512.
+-- Compact frame keeps only the outer rim rows, so the screen stays the same size.
+local BEZEL_PX_PER_ROW = PHONE_HEIGHT / 512
+local BEZEL_SCREEN_ROWS = 400
+local BEZEL_COMPACT_ROWS = 14
+
 local ICON_SIZE = 34
 local ICON_PADDING = 10
 local COLS = 4
@@ -212,32 +218,64 @@ end)
 ---------------------------------------------------------------------------
 -- Solid black fallback behind the gallery image
 local screenBgFallback = phone:CreateTexture(nil, "BACKGROUND", nil, 0)
-screenBgFallback:SetPoint("TOPLEFT", BEZEL_INSET_LEFT, -BEZEL_INSET_TOP)
-screenBgFallback:SetPoint("BOTTOMRIGHT", -BEZEL_INSET_RIGHT, BEZEL_INSET_BOTTOM - 4)
 screenBgFallback:SetTexture("Interface\\Buttons\\WHITE8x8")
 screenBgFallback:SetVertexColor(0.08, 0.08, 0.10, 1)
 
 -- Home screen gallery image
 local screenBg = phone:CreateTexture(nil, "BACKGROUND", nil, 1)
-screenBg:SetPoint("TOPLEFT", BEZEL_INSET_LEFT, -BEZEL_INSET_TOP)
-screenBg:SetPoint("BOTTOMRIGHT", -BEZEL_INSET_RIGHT, BEZEL_INSET_BOTTOM - 4)
 screenBg:SetVertexColor(0.5, 0.5, 0.5, 1)
 PhoneGalleryApp._screenBg = screenBg
 
 ---------------------------------------------------------------------------
--- Phone bezel overlay
+-- Phone bezel overlay (3 slices so the top/bottom bezel can be trimmed)
 ---------------------------------------------------------------------------
-local bezel = phone:CreateTexture(nil, "OVERLAY", nil, 7)
-bezel:SetAllPoints()
-bezel:SetTexture(ADDON_PATH .. "PhoneBezel")
+local bezelTop = phone:CreateTexture(nil, "OVERLAY", nil, 7)
+bezelTop:SetTexture(ADDON_PATH .. "PhoneBezel")
+bezelTop:SetPoint("TOPLEFT")
+bezelTop:SetPoint("TOPRIGHT")
+
+local bezelBottom = phone:CreateTexture(nil, "OVERLAY", nil, 7)
+bezelBottom:SetTexture(ADDON_PATH .. "PhoneBezel")
+bezelBottom:SetPoint("BOTTOMLEFT")
+bezelBottom:SetPoint("BOTTOMRIGHT")
+
+local bezelMid = phone:CreateTexture(nil, "OVERLAY", nil, 7)
+bezelMid:SetTexture(ADDON_PATH .. "PhoneBezel")
+bezelMid:SetTexCoord(0, 1, 60 / 512, 460 / 512)
+bezelMid:SetPoint("TOPLEFT", bezelTop, "BOTTOMLEFT")
+bezelMid:SetPoint("BOTTOMRIGHT", bezelBottom, "TOPRIGHT")
 
 ---------------------------------------------------------------------------
 -- Screen content area
 ---------------------------------------------------------------------------
 local screen = CreateFrame("Frame", nil, phone)
-screen:SetPoint("TOPLEFT", BEZEL_INSET_LEFT + 2, -(BEZEL_INSET_TOP + 2))
-screen:SetPoint("BOTTOMRIGHT", -(BEZEL_INSET_RIGHT + 2), BEZEL_INSET_BOTTOM + 2)
 screen:SetFrameLevel(phone:GetFrameLevel() + 1)
+
+-- Lays out bezel + screen for the normal or compact frame (Settings > Display)
+function HearthPhone_ApplyFrameStyle()
+    local compact = HearthPhoneDB and HearthPhoneDB.compactFrame
+    local topRows = compact and BEZEL_COMPACT_ROWS or 60
+    local bottomRows = compact and BEZEL_COMPACT_ROWS or 52
+    local insetTop = compact and topRows * BEZEL_PX_PER_ROW or BEZEL_INSET_TOP
+    -- Normal frame: screen ends 2 rows above the bottom bezel slice; keep that in compact too
+    local insetBottom = compact and (bottomRows - 2) * BEZEL_PX_PER_ROW or BEZEL_INSET_BOTTOM
+
+    phone:SetHeight((topRows + BEZEL_SCREEN_ROWS + bottomRows) * BEZEL_PX_PER_ROW)
+    bezelTop:SetHeight(topRows * BEZEL_PX_PER_ROW)
+    bezelTop:SetTexCoord(0, 1, 0, topRows / 512)
+    bezelBottom:SetHeight(bottomRows * BEZEL_PX_PER_ROW)
+    bezelBottom:SetTexCoord(0, 1, (512 - bottomRows) / 512, 1)
+
+    for _, tex in ipairs({ screenBgFallback, screenBg }) do
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", BEZEL_INSET_LEFT, -insetTop)
+        tex:SetPoint("BOTTOMRIGHT", -BEZEL_INSET_RIGHT, insetBottom - 4)
+    end
+    screen:ClearAllPoints()
+    screen:SetPoint("TOPLEFT", BEZEL_INSET_LEFT + 2, -(insetTop + 2))
+    screen:SetPoint("BOTTOMRIGHT", -(BEZEL_INSET_RIGHT + 2), insetBottom + 2)
+end
+HearthPhone_ApplyFrameStyle()
 
 ---------------------------------------------------------------------------
 -- Status bar
@@ -903,7 +941,7 @@ local function InitNotifClick(conversations, GetConvo, OpenConvo)
         if socialPostId then
             ShowPage("social")
             if PhoneSocialApp.OpenPostById then
-                PhoneSocialApp:OpenPostById(tonumber(socialPostId) or 0)
+                PhoneSocialApp:OpenPostById(socialPostId)
             end
             return
         end
@@ -2631,6 +2669,7 @@ phone:RegisterEvent("PLAYER_MONEY")
 
 phone:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_ENTERING_WORLD" then
+        HearthPhone_ApplyFrameStyle()
         if HearthPhoneDB.point then
             self:ClearAllPoints()
             self:SetPoint(HearthPhoneDB.point, UIParent, HearthPhoneDB.relPoint, HearthPhoneDB.x, HearthPhoneDB.y)

@@ -1,11 +1,16 @@
 package-as: HearthPhone
 
+manual-changelog: CHANGELOG.md
+
 ignore:
   - .git
   - .gitignore
   - .pkgmeta
   - .claude
   - README.md
+  - TODO.md
+  - CURSEFORGE.md
+  - dev
   - LICENSE
   - "*.py"
   - .gitkeep

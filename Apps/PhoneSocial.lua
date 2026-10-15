@@ -1,7 +1,12 @@
 -- PhoneSocial - Profile/Feed social app for HearthPhone
--- Twitter/Reddit-style: profiles, posts, comments, feed
+-- Twitter/Reddit-style: profiles, posts, comments, likes, feed.
+-- The screens only draw: posts, the network and the rules live in
+-- Core\Social.lua (ns.Social), shared with Wowstagram's way of doing it.
+local _, ns = ...
 
 PhoneSocialApp = {}
+
+local S = ns.Social
 
 local parent
 local visible = false
@@ -11,98 +16,33 @@ local currentView = "feed"
 local viewStack = {}  -- for back navigation
 
 -- Currently viewed data
-local selectedPostIdx = nil
-local viewedUser = nil  -- author name for user_profile view
-local editingPostIdx = nil  -- set when editing a post (reuses new_post view)
+local selectedPostId = nil
+local viewedUser = nil  -- author id for user_profile view
+local editingPostId = nil  -- set when editing a post (reuses new_post view)
+local feedScope = "realm"  -- "realm" or "guild"
+local postToGuild = false  -- New Post: guild only
 
 -- UI refs
 local titleBar, backBtn, titleText
 local feedFrame, profileFrame, postDetailFrame, newPostFrame, userProfileFrame
-local feedScrollContent, feedRows
+local feedScrollContent, feedRows, feedTabs, feedEmptyFs
 local profileBio, profilePostRows
 local detailRows
 local newPostInput
 
--- Class colors for author names
-local CLASS_COLORS = {
-    WARRIOR     = "ffc79c6e",
-    PALADIN     = "fff58cba",
-    HUNTER      = "ffabd473",
-    ROGUE       = "fffff569",
-    PRIEST      = "ffffffff",
-    DEATHKNIGHT = "ffc41f3b",
-    SHAMAN      = "ff0070de",
-    MAGE        = "ff40c7eb",
-    WARLOCK     = "ff8787ed",
-    MONK        = "ff00ff96",
-    DRUID       = "ffff7d0a",
-    DEMONHUNTER = "ffa330c9",
-    EVOKER      = "ff33937f",
-}
-
-local function GetDB()
-    HearthPhoneDB = HearthPhoneDB or {}
-    HearthPhoneDB.social = HearthPhoneDB.social or {}
-    HearthPhoneDB.social.profile = HearthPhoneDB.social.profile or {}
-    HearthPhoneDB.social.posts = HearthPhoneDB.social.posts or {}
-    HearthPhoneDB.social.profiles = HearthPhoneDB.social.profiles or {}
-    HearthPhoneDB.social.tombstones = HearthPhoneDB.social.tombstones or {}
-    return HearthPhoneDB.social
+local function Name(id, class)
+    return ns.ColorName(id, class)
 end
 
-local function GetMyName()
-    local name = UnitName("player")
-    local realm = GetRealmName()
-    return name .. "-" .. realm
-end
+local FormatTime = ns.Ago
 
--- Track all characters on this account so we can recognize our own posts across alts
-local function RegisterMyCharacter()
-    local db = GetDB()
-    db.myCharacters = db.myCharacters or {}
-    db.myCharacters[GetMyName()] = true
-end
-
-local function IsMe(authorName)
-    local db = GetDB()
-    if authorName == GetMyName() then return true end
-    if db.myCharacters and db.myCharacters[authorName] then return true end
-    return false
-end
-
-local function GetMyClass()
-    local _, cls = UnitClass("player")
-    return cls or "WARRIOR"
-end
-
-local function GetClassColor(cls)
-    return CLASS_COLORS[cls] or "ffcccccc"
-end
-
-local function UpdateOwnProfile()
-    local db = GetDB()
-    local _, cls = UnitClass("player")
-    db.profiles[GetMyName()] = {
-        class = cls or "",
-        race = UnitRace("player") or "",
-        level = UnitLevel("player") or 0,
-        guild = GetGuildInfo("player") or "",
-        bio = db.profile.bio or "",
-    }
-end
-
-local function FormatTime(timestamp)
-    local now = time()
-    local diff = now - timestamp
-    if diff < 60 then return "just now"
-    elseif diff < 3600 then return math.floor(diff / 60) .. "m ago"
-    elseif diff < 86400 then return math.floor(diff / 3600) .. "h ago"
-    else return math.floor(diff / 86400) .. "d ago"
-    end
-end
-
-local function GenerateId()
-    return time() * 1000 + math.random(999)
+local function CommentCount(post)
+    local n = #S.Comments(post)
+    local likes = S.Likes(post)
+    local parts = {}
+    if n > 0 then parts[#parts + 1] = n .. " comment" .. (n > 1 and "s" or "") end
+    if likes > 0 then parts[#parts + 1] = likes .. " like" .. (likes > 1 and "s" or "") end
+    return table.concat(parts, "  ")
 end
 
 ---------------------------------------------------------------------------
@@ -164,22 +104,16 @@ local function ReplaceEmojis(text)
         end
         return match
     end)
-    -- Highlight @mentions in blue
-    text = text:gsub("@([%w]+)", "|cff40c0ff@%1|r")
-    return text
-end
-
--- Check if text mentions the local player (matches @CharName, case insensitive)
-local function TextMentionsMe(text)
-    if not text then return false end
-    local myName = UnitName("player")
-    if not myName then return false end
-    for mention in text:gmatch("@([%w]+)") do
-        if mention:lower() == myName:lower() then
-            return true
+    -- Highlight @mentions in blue (each written form once)
+    local done = {}
+    for _, m in ipairs(S.Mentions(text)) do
+        if not done[m.at] then
+            done[m.at] = true
+            local pattern = m.at:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+            text = text:gsub(pattern, "|cff40c0ff" .. m.at .. "|r")
         end
     end
-    return false
+    return text
 end
 
 -- Reusable emoji module: creates a button that opens a picker for any EditBox
@@ -259,596 +193,6 @@ local function CreateEmojiButton(parentFrame, targetEditBox, size)
     return btn
 end
 
--- Networking constants (must be above functions that use them)
-local SEP = "\001"  -- field separator (non-printable, won't appear in text)
-local MAX_MSG = 250  -- safe limit under 255 bytes
-
--- Forward declarations for networking (defined further down)
-local BroadcastToAddonUsers, SerializePost, SerializeComment, SerializeProfile
-
-local function CreatePost(text)
-    local db = GetDB()
-    local post = {
-        id = GenerateId(),
-        author = GetMyName(),
-        authorClass = GetMyClass(),
-        text = text,
-        timestamp = time(),
-        comments = {},
-        -- Future: community = nil (for subreddit-like posting)
-    }
-    table.insert(db.posts, 1, post)  -- newest first
-    -- Broadcast to other addon users
-    BroadcastToAddonUsers(SerializePost(post))
-    return post
-end
-
-local function AddComment(postIdx, text)
-    local db = GetDB()
-    local post = db.posts[postIdx]
-    if not post then return end
-    local comment = {
-        author = GetMyName(),
-        authorClass = GetMyClass(),
-        text = text,
-        timestamp = time(),
-    }
-    table.insert(post.comments, comment)
-    -- Broadcast comment to addon users
-    if post.id then
-        BroadcastToAddonUsers(SerializeComment(post.id, comment))
-    end
-end
-
-local function EditComment(postIdx, commentIdx, newText)
-    local db = GetDB()
-    local post = db.posts[postIdx]
-    if not post then return end
-    local comment = post.comments and post.comments[commentIdx]
-    if not comment then return end
-    if not IsMe(comment.author) then return end
-    comment.text = newText
-    comment.editedAt = time()
-    -- Broadcast edit with editedAt so others know this is newer
-    if post.id then
-        local text = newText:gsub(SEP, " ")
-        local msg = "CEDIT" .. SEP .. post.id .. SEP .. comment.author .. SEP
-                    .. comment.authorClass .. SEP .. comment.timestamp .. SEP
-                    .. comment.editedAt .. SEP .. text
-        if #msg > MAX_MSG then msg = msg:sub(1, MAX_MSG) end
-        BroadcastToAddonUsers(msg)
-    end
-end
-
-local function DeleteComment(postIdx, commentIdx)
-    local db = GetDB()
-    local post = db.posts[postIdx]
-    if not post then return end
-    local comment = post.comments and post.comments[commentIdx]
-    if not comment then return end
-    if not IsMe(comment.author) then return end
-    local author = comment.author
-    local ts = comment.timestamp
-    local deletedAt = time()
-    table.remove(post.comments, commentIdx)
-    -- Store tombstone so synced comments don't resurrect it
-    if post.id then
-        local tombKey = post.id .. ":" .. author .. ":" .. ts
-        db.tombstones[tombKey] = deletedAt
-        local msg = "CDEL" .. SEP .. post.id .. SEP .. author .. SEP .. ts .. SEP .. deletedAt
-        BroadcastToAddonUsers(msg)
-    end
-end
-
-local function EditPost(postIdx, newText)
-    local db = GetDB()
-    local post = db.posts[postIdx]
-    if not post then return end
-    if not IsMe(post.author) then return end
-    post.text = newText
-    post.editedAt = time()
-    -- Broadcast edit
-    BroadcastToAddonUsers(SerializePost(post))
-end
-
-local function DeletePost(postIdx)
-    local db = GetDB()
-    local post = db.posts[postIdx]
-    if not post then return end
-    if not IsMe(post.author) then return end
-    local deletedAt = time()
-    -- Tombstone the post itself
-    local postTombKey = "post:" .. post.id
-    db.tombstones[postTombKey] = deletedAt
-    -- Tombstone all its comments too so they don't resurrect
-    for _, c in ipairs(post.comments or {}) do
-        local tombKey = post.id .. ":" .. c.author .. ":" .. c.timestamp
-        db.tombstones[tombKey] = deletedAt
-    end
-    table.remove(db.posts, postIdx)
-    -- Broadcast delete
-    local msg = "PDEL" .. SEP .. post.id .. SEP .. deletedAt
-    BroadcastToAddonUsers(msg)
-end
-
-local function GetPostsByAuthor(authorName)
-    local db = GetDB()
-    local result = {}
-    for i, post in ipairs(db.posts) do
-        if post.author == authorName then
-            table.insert(result, { idx = i, post = post })
-        end
-    end
-    return result
-end
-
--- Get posts from all characters on this account
-local function GetMyPosts()
-    local db = GetDB()
-    local result = {}
-    for i, post in ipairs(db.posts) do
-        if IsMe(post.author) then
-            table.insert(result, { idx = i, post = post })
-        end
-    end
-    return result
-end
-
----------------------------------------------------------------------------
--- Addon Messaging / Sync (channel-based, like TRP3)
--- All addon users join a hidden custom channel and broadcast on it.
--- No whispers — everything goes through the shared channel.
----------------------------------------------------------------------------
-local SOCIAL_PREFIX = "PhoneSocial"
-local CHANNEL_NAME = "xtHearthSocial"  -- hidden addon channel (all users join)
-
--- Channel state
-local channelIndex = nil  -- numeric index once joined
-
--- Throttle state
-local outQueue = {}         -- queued outgoing messages
-local outBusy = false
-local SEND_INTERVAL = 0.15  -- seconds between each queued message
-local MAX_POSTS_SYNC = 20   -- max posts to send per sync response
-local MAX_POSTS_DB = 200    -- max posts stored locally
-local MAX_POSTS_PER_USER = 30
-local feedDirty = false
-local feedRefreshTimer = nil
-
--- Prune DB: cap total posts and per-user posts
-local function PruneDB()
-    local db = GetDB()
-    local authorCount = {}
-    local i = 1
-    while i <= #db.posts do
-        local author = db.posts[i].author
-        authorCount[author] = (authorCount[author] or 0) + 1
-        if authorCount[author] > MAX_POSTS_PER_USER then
-            table.remove(db.posts, i)
-        else
-            i = i + 1
-        end
-    end
-    while #db.posts > MAX_POSTS_DB do
-        table.remove(db.posts)
-    end
-    -- Prune old tombstones (older than 7 days)
-    local cutoff = time() - (7 * 86400)
-    for key, deletedAt in pairs(db.tombstones) do
-        if deletedAt < cutoff then
-            db.tombstones[key] = nil
-        end
-    end
-end
-
--- Find post by ID
-local function FindPostById(id)
-    local db = GetDB()
-    for i, post in ipairs(db.posts) do
-        if post.id == id then return i, post end
-    end
-    return nil, nil
-end
-
--- Serialize helpers (assign to forward-declared locals)
-SerializePost = function(post)
-    local text = (post.text or ""):gsub(SEP, " ")
-    local editedAt = post.editedAt or 0
-    local msg = "POST" .. SEP .. post.id .. SEP .. post.author .. SEP
-                .. post.authorClass .. SEP .. post.timestamp .. SEP .. editedAt .. SEP .. text
-    if #msg > MAX_MSG then msg = msg:sub(1, MAX_MSG) end
-    return msg
-end
-
-SerializeComment = function(postId, comment)
-    local text = (comment.text or ""):gsub(SEP, " ")
-    local editedAt = comment.editedAt or 0
-    local msg = "CMT" .. SEP .. postId .. SEP .. comment.author .. SEP
-                .. comment.authorClass .. SEP .. comment.timestamp .. SEP .. editedAt .. SEP .. text
-    if #msg > MAX_MSG then msg = msg:sub(1, MAX_MSG) end
-    return msg
-end
-
-SerializeProfile = function()
-    local db = GetDB()
-    local _, cls = UnitClass("player")
-    local race = UnitRace("player") or ""
-    local lvl = tostring(UnitLevel("player") or 0)
-    local guild = GetGuildInfo("player") or ""
-    local bio = (db.profile.bio or ""):gsub(SEP, " ")
-    local name = GetMyName()
-    local msg = "PROF" .. SEP .. name .. SEP .. (cls or "") .. SEP .. race .. SEP .. lvl .. SEP .. guild .. SEP .. bio
-    if #msg > MAX_MSG then msg = msg:sub(1, MAX_MSG) end
-    return msg
-end
-
--- Serialize a stored remote profile for gossip propagation
-local function SerializeStoredProfile(userName, prof)
-    local bio = (prof.bio or ""):gsub(SEP, " ")
-    local msg = "PROF" .. SEP .. userName .. SEP .. (prof.class or "") .. SEP
-                .. (prof.race or "") .. SEP .. tostring(prof.level or 0) .. SEP
-                .. (prof.guild or "") .. SEP .. bio
-    if #msg > MAX_MSG then msg = msg:sub(1, MAX_MSG) end
-    return msg
-end
-
--- Get channel index (refresh if needed)
-local function GetChannelIndex()
-    if channelIndex then return channelIndex end
-    local id = GetChannelName(CHANNEL_NAME)
-    if id and id > 0 then
-        channelIndex = id
-        return id
-    end
-    return nil
-end
-
--- Send a message on the hidden channel (queued + throttled)
-local function QueueSend(message)
-    table.insert(outQueue, message)
-end
-
-local function DrainQueue()
-    if outBusy then return end
-    if #outQueue == 0 then return end
-    outBusy = true
-    local function SendNext()
-        if #outQueue == 0 then
-            outBusy = false
-            return
-        end
-        local msg = table.remove(outQueue, 1)
-        local idx = GetChannelIndex()
-        if idx then
-            pcall(function()
-                C_ChatInfo.SendAddonMessage(SOCIAL_PREFIX, msg, "CHANNEL", idx)
-            end)
-        end
-        C_Timer.After(SEND_INTERVAL, SendNext)
-    end
-    SendNext()
-end
-
--- Broadcast to the channel (one message reaches everyone)
-BroadcastToAddonUsers = function(message)
-    QueueSend(message)
-    DrainQueue()
-end
-
--- Insert a remote post if we don't already have it
-local function InsertRemotePost(id, author, authorClass, timestamp, editedAt, text)
-    -- Check post tombstone — don't resurrect deleted posts
-    local db = GetDB()
-    local postTombKey = "post:" .. id
-    if db.tombstones[postTombKey] then return false end
-
-    local existingIdx, existingPost = FindPostById(id)
-    if existingPost then
-        -- Already have it — only update if incoming is newer edit
-        local localEdited = existingPost.editedAt or 0
-        local remoteEdited = editedAt or 0
-        if remoteEdited > localEdited then
-            existingPost.text = text
-            existingPost.editedAt = editedAt
-            return true
-        end
-        return false
-    end
-
-    local post = {
-        id = id,
-        author = author,
-        authorClass = authorClass,
-        text = text,
-        timestamp = timestamp,
-        editedAt = editedAt,
-        comments = {},
-    }
-    local inserted = false
-    for i, existing in ipairs(db.posts) do
-        if timestamp > existing.timestamp then
-            table.insert(db.posts, i, post)
-            inserted = true
-            break
-        end
-    end
-    if not inserted then
-        table.insert(db.posts, post)
-    end
-    return true
-end
-
--- Insert a remote comment on a post we have
-local function InsertRemoteComment(postId, author, authorClass, timestamp, editedAt, text)
-    local _, post = FindPostById(postId)
-    if not post then return false end
-
-    -- Check tombstones — don't resurrect deleted comments
-    local db = GetDB()
-    local tombKey = postId .. ":" .. author .. ":" .. timestamp
-    local tombstone = db.tombstones[tombKey]
-    if tombstone then
-        -- Only accept if editedAt is after deletion (shouldn't happen, but safe)
-        if not editedAt or editedAt == 0 or editedAt <= tombstone then
-            return false
-        end
-    end
-
-    -- Check if comment already exists
-    for _, c in ipairs(post.comments) do
-        if c.author == author and c.timestamp == timestamp then
-            -- Already have it — only update if incoming is newer edit
-            local localEdited = c.editedAt or 0
-            local remoteEdited = editedAt or 0
-            if remoteEdited > localEdited then
-                c.text = text
-                c.editedAt = editedAt
-                return true
-            end
-            return false
-        end
-    end
-
-    table.insert(post.comments, {
-        author = author,
-        authorClass = authorClass,
-        text = text,
-        timestamp = timestamp,
-        editedAt = editedAt,
-    })
-    return true
-end
-
--- Handle SYNC/HELLO: broadcast our posts back on the channel (throttled).
--- Everyone receives them but duplicates are ignored via dedup.
-local function HandleSyncRequest(sender, sinceTimestamp)
-    local db = GetDB()
-    local ts = tonumber(sinceTimestamp) or 0
-    local count = 0
-    for _, post in ipairs(db.posts) do
-        if post.timestamp > ts and count < MAX_POSTS_SYNC then
-            QueueSend(SerializePost(post))
-            for _, comment in ipairs(post.comments or {}) do
-                QueueSend(SerializeComment(post.id, comment))
-            end
-            count = count + 1
-        end
-    end
-    -- Also share known profiles (gossip propagation)
-    for userName, prof in pairs(db.profiles) do
-        QueueSend(SerializeStoredProfile(userName, prof))
-    end
-    -- Share tombstones so deleted posts/comments stay dead
-    for tombKey, deletedAt in pairs(db.tombstones) do
-        if tombKey:sub(1, 5) == "post:" then
-            -- Post tombstone
-            local postId = tombKey:sub(6)
-            local msg = "PDEL" .. SEP .. postId .. SEP .. deletedAt
-            QueueSend(msg)
-        else
-            -- Comment tombstone
-            local postId, author, timestamp = strsplit(":", tombKey, 3)
-            if postId and author and timestamp then
-                local msg = "CDEL" .. SEP .. postId .. SEP .. author .. SEP .. timestamp .. SEP .. deletedAt
-                QueueSend(msg)
-            end
-        end
-    end
-    DrainQueue()
-end
-
--- Batch feed refresh
-local function MarkFeedDirty()
-    feedDirty = true
-    if feedRefreshTimer then return end
-    feedRefreshTimer = C_Timer.After(0.5, function()
-        feedRefreshTimer = nil
-        if feedDirty and visible then
-            feedDirty = false
-            if currentView == "feed" then
-                PhoneSocialApp:RefreshFeed()
-            elseif currentView == "post_detail" then
-                PhoneSocialApp:RefreshPostDetail()
-            end
-        end
-    end)
-end
-
--- Incoming addon message handler (works for both CHANNEL and WHISPER)
-local function OnSocialMessage(prefix, message, channel, sender)
-    if prefix ~= SOCIAL_PREFIX then return end
-    if sender == GetMyName() then return end
-
-    local msgType, rest = strsplit(SEP, message, 2)
-
-    if msgType == "POST" then
-        local id, author, authorClass, timestamp, editedAt, text = strsplit(SEP, rest, 6)
-        id = tonumber(id)
-        timestamp = tonumber(timestamp)
-        editedAt = tonumber(editedAt) or 0
-        if editedAt == 0 then editedAt = nil end
-        if id and author and authorClass and timestamp and text then
-            if timestamp > time() + 60 then return end
-            if InsertRemotePost(id, author, authorClass, timestamp, editedAt, text) then
-                PruneDB()
-                MarkFeedDirty()
-            end
-            -- Notify if this post mentions me
-            if TextMentionsMe(text) and HearthPhoneNotify then
-                local shortAuthor = Ambiguate(author, "short")
-                HearthPhoneNotify("[Social] " .. shortAuthor, "mentioned you: " .. text:sub(1, 30), "social:" .. id)
-            end
-        end
-
-    elseif msgType == "CMT" then
-        local postId, author, authorClass, timestamp, editedAt, text = strsplit(SEP, rest, 6)
-        postId = tonumber(postId)
-        timestamp = tonumber(timestamp)
-        editedAt = tonumber(editedAt) or 0
-        if editedAt == 0 then editedAt = nil end
-        if postId and author and authorClass and timestamp and text then
-            if timestamp > time() + 60 then return end
-            if InsertRemoteComment(postId, author, authorClass, timestamp, editedAt, text) then
-                PruneDB()
-                MarkFeedDirty()
-            end
-            -- Notify if this comment mentions me
-            if TextMentionsMe(text) and HearthPhoneNotify then
-                local shortAuthor = Ambiguate(author, "short")
-                HearthPhoneNotify("[Social] " .. shortAuthor, "mentioned you: " .. text:sub(1, 30), "social:" .. postId)
-            end
-        end
-
-    elseif msgType == "CEDIT" then
-        local postId, author, authorClass, timestamp, editedAt, newText = strsplit(SEP, rest, 6)
-        postId = tonumber(postId)
-        timestamp = tonumber(timestamp)
-        editedAt = tonumber(editedAt) or 0
-        if postId and author and timestamp and newText and editedAt > 0 then
-            local _, post = FindPostById(postId)
-            if post and post.comments then
-                for _, c in ipairs(post.comments) do
-                    if c.author == author and c.timestamp == timestamp then
-                        local localEdited = c.editedAt or 0
-                        if editedAt > localEdited then
-                            c.text = newText
-                            c.editedAt = editedAt
-                            MarkFeedDirty()
-                        end
-                        break
-                    end
-                end
-            end
-        end
-
-    elseif msgType == "CDEL" then
-        local postId, author, timestamp, deletedAt = strsplit(SEP, rest, 4)
-        postId = tonumber(postId)
-        timestamp = tonumber(timestamp)
-        deletedAt = tonumber(deletedAt) or time()
-        if postId and author and timestamp then
-            -- Store tombstone
-            local db = GetDB()
-            local tombKey = postId .. ":" .. author .. ":" .. timestamp
-            local existing = db.tombstones[tombKey]
-            if not existing or deletedAt > existing then
-                db.tombstones[tombKey] = deletedAt
-            end
-            -- Remove the comment locally
-            local _, post = FindPostById(postId)
-            if post and post.comments then
-                for i, c in ipairs(post.comments) do
-                    if c.author == author and c.timestamp == timestamp then
-                        table.remove(post.comments, i)
-                        MarkFeedDirty()
-                        break
-                    end
-                end
-            end
-        end
-
-    elseif msgType == "PDEL" then
-        local postId, deletedAt = strsplit(SEP, rest, 2)
-        postId = tonumber(postId)
-        deletedAt = tonumber(deletedAt) or time()
-        if postId then
-            local db = GetDB()
-            local postTombKey = "post:" .. postId
-            local existing = db.tombstones[postTombKey]
-            if not existing or deletedAt > existing then
-                db.tombstones[postTombKey] = deletedAt
-            end
-            -- Remove post and tombstone its comments
-            local idx, post = FindPostById(postId)
-            if post then
-                for _, c in ipairs(post.comments or {}) do
-                    local tombKey = postId .. ":" .. c.author .. ":" .. c.timestamp
-                    db.tombstones[tombKey] = deletedAt
-                end
-                table.remove(db.posts, idx)
-                MarkFeedDirty()
-            end
-        end
-
-    elseif msgType == "SYNC" then
-        HandleSyncRequest(sender, rest)
-
-    elseif msgType == "PROF" then
-        local profUser, cls, race, lvl, guild, bio = strsplit(SEP, rest, 6)
-        if profUser and profUser ~= "" and profUser ~= GetMyName() then
-            GetDB().profiles[profUser] = {
-                class = cls or "",
-                race = race or "",
-                level = tonumber(lvl) or 0,
-                guild = guild or "",
-                bio = bio or "",
-            }
-            -- Refresh user profile view if we're looking at this person
-            if currentView == "user_profile" and viewedUser == profUser then
-                PhoneSocialApp:RefreshUserProfile()
-            end
-        end
-
-    elseif msgType == "HELLO" then
-        -- Someone joined and broadcast their newest timestamp.
-        HandleSyncRequest(sender, rest)
-        -- Send our profile so they can see it
-        QueueSend(SerializeProfile())
-        DrainQueue()
-    end
-end
-
--- Join the hidden addon channel and hide it from chat frames
-local function JoinSocialChannel()
-    JoinChannelByName(CHANNEL_NAME)
-    channelIndex = nil  -- force refresh
-    local idx = GetChannelIndex()
-    if idx then
-        -- Hide this channel from all chat frames so the user doesn't see it
-        for i = 1, 10 do
-            local cf = _G["ChatFrame" .. i]
-            if cf then
-                pcall(ChatFrame_RemoveChannel, cf, CHANNEL_NAME)
-            end
-        end
-    end
-end
-
--- Broadcast a HELLO on the channel, existing users will see it and can
--- respond with posts we're missing
-local function BroadcastHello()
-    local db = GetDB()
-    local newest = 0
-    for _, post in ipairs(db.posts) do
-        if post.timestamp > newest then newest = post.timestamp end
-    end
-    -- HELLO contains our newest timestamp so others know what we need
-    QueueSend("HELLO" .. SEP .. newest)
-    -- Also broadcast our profile so others can see it
-    QueueSend(SerializeProfile())
-    DrainQueue()
-end
-
 ---------------------------------------------------------------------------
 -- UI Helpers
 ---------------------------------------------------------------------------
@@ -896,16 +240,35 @@ local function ShowView(view, skipPush)
     backBtn:SetShown(view ~= "feed")
 
     if view == "feed" then
-        titleText:SetText("|cff4488ffFeed|r")
+        titleText:SetText(feedScope == "guild" and "|cff44dd66Guild Feed|r" or "|cff4488ffRealm Feed|r")
     elseif view == "profile" then
         titleText:SetText("|cff44cc88My Profile|r")
     elseif view == "post_detail" then
         titleText:SetText("|cffccccccPost|r")
     elseif view == "new_post" then
-        titleText:SetText(editingPostIdx and "|cffeeee44Edit Post|r" or "|cffeeee44New Post|r")
+        titleText:SetText(editingPostId and "|cffeeee44Edit Post|r" or "|cffeeee44New Post|r")
     elseif view == "user_profile" then
-        titleText:SetText("|cff4488ff" .. (viewedUser or "User") .. "|r")
+        titleText:SetText("|cff4488ff" .. ns.Display(viewedUser) .. "|r")
     end
+end
+
+-- Open a post / a person's profile from anywhere
+local function OpenPost(id)
+    selectedPostId = id
+    ShowView("post_detail")
+    PhoneSocialApp:RefreshPostDetail(true)
+end
+
+local function OpenUser(id)
+    if id == ns.Me() then
+        ShowView("profile")
+        PhoneSocialApp:RefreshProfile()
+        return
+    end
+    viewedUser = id
+    S.AskProfile(id)
+    ShowView("user_profile")
+    PhoneSocialApp:RefreshUserProfile()
 end
 
 local GoBack  -- forward declaration
@@ -926,15 +289,15 @@ GoBack = function()
 end
 
 -- Navigate to edit a post (reuses new_post view in edit mode)
-local function StartEditPost(postIdx)
-    editingPostIdx = postIdx
+local function StartEditPost(id)
+    editingPostId = id
     ShowView("new_post")
     PhoneSocialApp:RefreshNewPost()
 end
 
 -- Delete a post and refresh current view
-local function StartDeletePost(postIdx)
-    DeletePost(postIdx)
+local function StartDeletePost(id)
+    S.Delete(id)
     if currentView == "post_detail" then
         GoBack()
     elseif currentView == "feed" then
@@ -958,28 +321,38 @@ local function BuildFeed(parentFrame)
     topBar:SetPoint("TOPLEFT", 0, 0)
     topBar:SetPoint("TOPRIGHT", 0, 0)
 
-    -- Tab buttons
-    local feedTabBtn = CreateFrame("Button", nil, topBar)
-    feedTabBtn:SetSize(50, 18)
-    feedTabBtn:SetPoint("LEFT", 4, 0)
-    local feedTabBg = feedTabBtn:CreateTexture(nil, "BACKGROUND")
-    feedTabBg:SetAllPoints()
-    feedTabBg:SetTexture("Interface\\Buttons\\WHITE8x8")
-    feedTabBg:SetVertexColor(0.2, 0.35, 0.6, 0.8)
-    local feedTabTxt = feedTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    feedTabTxt:SetPoint("CENTER")
-    local ftf = feedTabTxt:GetFont()
-    if ftf then feedTabTxt:SetFont(ftf, 9, "OUTLINE") end
-    feedTabTxt:SetText("Feed")
-    feedTabBtn:SetScript("OnClick", function()
-        viewStack = {}
-        ShowView("feed", true)
-        PhoneSocialApp:RefreshFeed()
-    end)
+    -- Feed tabs: Realm / Guild (Guild greyed out when not in a guild)
+    local function MakeFeedTab(label, scope, anchorTo)
+        local btn = CreateFrame("Button", nil, topBar)
+        btn:SetSize(40, 18)
+        if anchorTo then
+            btn:SetPoint("LEFT", anchorTo, "RIGHT", 3, 0)
+        else
+            btn:SetPoint("LEFT", 4, 0)
+        end
+        btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+        btn.bg:SetAllPoints()
+        btn.bg:SetTexture("Interface\\Buttons\\WHITE8x8")
+        btn.txt = btn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        btn.txt:SetPoint("CENTER")
+        local f = btn.txt:GetFont()
+        if f then btn.txt:SetFont(f, 9, "OUTLINE") end
+        btn.txt:SetText(label)
+        btn:SetScript("OnClick", function()
+            feedScope = scope
+            viewStack = {}
+            ShowView("feed", true)
+            PhoneSocialApp:RefreshFeed()
+        end)
+        return btn
+    end
+    feedTabs = {}
+    feedTabs.realm = MakeFeedTab("Realm", "realm")
+    feedTabs.guild = MakeFeedTab("Guild", "guild", feedTabs.realm)
 
     local profileTabBtn = CreateFrame("Button", nil, topBar)
-    profileTabBtn:SetSize(50, 18)
-    profileTabBtn:SetPoint("LEFT", feedTabBtn, "RIGHT", 4, 0)
+    profileTabBtn:SetSize(42, 18)
+    profileTabBtn:SetPoint("LEFT", feedTabs.guild, "RIGHT", 3, 0)
     local profileTabBg = profileTabBtn:CreateTexture(nil, "BACKGROUND")
     profileTabBg:SetAllPoints()
     profileTabBg:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -1009,7 +382,8 @@ local function BuildFeed(parentFrame)
     if nf then newTxt:SetFont(nf, 10, "OUTLINE") end
     newTxt:SetText("+")
     newBtn:SetScript("OnClick", function()
-        editingPostIdx = nil
+        editingPostId = nil
+        postToGuild = feedScope == "guild" and S.HasGuild()
         ShowView("new_post")
         PhoneSocialApp:RefreshNewPost()
     end)
@@ -1023,6 +397,13 @@ local function BuildFeed(parentFrame)
 
     local scroll, content = MakeScrollFrame(scrollContainer)
     feedScrollContent = content
+
+    feedEmptyFs = scrollContainer:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    feedEmptyFs:SetPoint("TOPLEFT", 8, -16)
+    feedEmptyFs:SetPoint("RIGHT", -8, 0)
+    feedEmptyFs:SetJustifyH("CENTER")
+    feedEmptyFs:SetTextColor(0.5, 0.52, 0.58, 1)
+    feedEmptyFs:Hide()
 
     feedRows = {}
     for i = 1, MAX_ROWS do
@@ -1097,10 +478,8 @@ local function BuildFeed(parentFrame)
         row.delPostBtn = delPBtn
 
         row:SetScript("OnClick", function()
-            if row.postIdx then
-                selectedPostIdx = row.postIdx
-                ShowView("post_detail")
-                PhoneSocialApp:RefreshPostDetail()
+            if row.postId then
+                OpenPost(row.postId)
             end
         end)
 
@@ -1109,50 +488,81 @@ local function BuildFeed(parentFrame)
     end
 end
 
-function PhoneSocialApp:RefreshFeed()
-    local db = GetDB()
-    local posts = db.posts
-    local myName = GetMyName()
+local function UpdateFeedTabs()
+    if not feedTabs then return end
+    local inGuild = S.HasGuild()
+    if feedScope == "guild" and not inGuild then feedScope = "realm" end
+    feedTabs.guild:SetEnabled(inGuild)
+    for scope, btn in pairs(feedTabs) do
+        if scope == "guild" and not inGuild then
+            btn.bg:SetVertexColor(0.18, 0.18, 0.2, 0.6)
+            btn.txt:SetTextColor(0.4, 0.4, 0.42)
+        elseif scope == feedScope and scope == "guild" then
+            btn.bg:SetVertexColor(0.2, 0.5, 0.3, 0.9)
+            btn.txt:SetTextColor(1, 1, 1)
+        elseif scope == feedScope then
+            btn.bg:SetVertexColor(0.2, 0.35, 0.6, 0.9)
+            btn.txt:SetTextColor(1, 1, 1)
+        else
+            btn.bg:SetVertexColor(0.2, 0.22, 0.28, 0.6)
+            btn.txt:SetTextColor(0.65, 0.67, 0.72)
+        end
+    end
+end
 
-    local contentWidth = feedScrollContent:GetParent():GetWidth() - 12
+-- Fill post rows (feed, profiles) from a list of posts.
+local function FillPostRows(rows, posts, scrollContent, rowH, showAuthor)
+    local contentWidth = scrollContent:GetParent():GetWidth() - 12
     if contentWidth < 20 then contentWidth = 120 end
-    feedScrollContent:SetWidth(contentWidth)
+    scrollContent:SetWidth(contentWidth)
 
     for i = 1, MAX_ROWS do
-        local row = feedRows[i]
+        local row = rows[i]
         local post = posts[i]
         if post then
             row:SetWidth(contentWidth)
-            local cc = GetClassColor(post.authorClass)
-            row.authorFs:SetText("|c" .. cc .. post.author .. "|r")
-            row.timeFs:SetText(FormatTime(post.timestamp))
-            row.textFs:SetText(ReplaceEmojis(post.text))
-            local numComments = post.comments and #post.comments or 0
-            if numComments > 0 then
-                row.commentFs:SetText(numComments .. " comment" .. (numComments > 1 and "s" or ""))
-            else
-                row.commentFs:SetText("")
+            if showAuthor then
+                local tag = post.share == "guild" and " |cff44dd66(guild)|r" or ""
+                row.authorFs:SetText(Name(post.author, post.class) .. tag)
             end
-            row.postIdx = i
+            row.timeFs:SetText(FormatTime(post.t))
+            row.textFs:SetText(ReplaceEmojis(post.text))
+            row.commentFs:SetText(CommentCount(post))
+            row.postId = post.id
             row:Show()
 
-            if IsMe(post.author) then
+            if S.IsMine(post) then
                 row.editPostBtn:Show()
                 row.delPostBtn:Show()
-                local idx = i
-                row.editPostBtn:SetScript("OnClick", function() StartEditPost(idx) end)
-                row.delPostBtn:SetScript("OnClick", function() StartDeletePost(idx) end)
+                local id = post.id
+                row.editPostBtn:SetScript("OnClick", function() StartEditPost(id) end)
+                row.delPostBtn:SetScript("OnClick", function() StartDeletePost(id) end)
             else
                 row.editPostBtn:Hide()
                 row.delPostBtn:Hide()
             end
         else
+            row.postId = nil
             row:Hide()
         end
     end
 
-    local totalH = math.max(1, #posts * ROW_HEIGHT)
-    feedScrollContent:SetHeight(totalH)
+    scrollContent:SetHeight(math.max(1, math.min(#posts, MAX_ROWS) * rowH))
+end
+
+function PhoneSocialApp:RefreshFeed()
+    UpdateFeedTabs()
+    if currentView == "feed" then ShowView("feed", true) end  -- (the title follows the feed)
+    local posts = S.List(feedScope == "guild" and "guild" or "all")
+    if #posts == 0 then
+        feedEmptyFs:SetText(feedScope == "guild"
+            and "No guild posts yet.\nGuildmates with HearthPhone see them, on any realm."
+            or "No posts yet.\nPosts here reach HearthPhone users on your realm.")
+        feedEmptyFs:Show()
+    else
+        feedEmptyFs:Hide()
+    end
+    FillPostRows(feedRows, posts, feedScrollContent, ROW_HEIGHT, true)
 end
 
 ---------------------------------------------------------------------------
@@ -1270,14 +680,9 @@ local function BuildProfile(parentFrame)
             bioEmojiBtn:Show()
         else
             editBtn:SetText("Edit")
-            local db = GetDB()
-            db.profile.bio = bioBox:GetText()
-            UpdateOwnProfile()
+            S.SetBio(bioBox:GetText())  -- (saved and sent to everyone)
             bioBox:ClearFocus()
             bioBox:EnableMouse(false)
-            -- Broadcast updated profile to other users
-            QueueSend(SerializeProfile())
-            DrainQueue()
             bioBox:SetTextColor(0.9, 0.9, 0.9, 1)
             bioContainer:SetBackdropBorderColor(0.3, 0.3, 0.3, 0.6)
             bioEmojiBtn:Hide()
@@ -1359,10 +764,8 @@ local function BuildProfile(parentFrame)
         row.delPostBtn = delPBtn
 
         row:SetScript("OnClick", function()
-            if row.postIdx then
-                selectedPostIdx = row.postIdx
-                ShowView("post_detail")
-                PhoneSocialApp:RefreshPostDetail()
+            if row.postId then
+                OpenPost(row.postId)
             end
         end)
 
@@ -1375,49 +778,18 @@ local function BuildProfile(parentFrame)
 end
 
 function PhoneSocialApp:RefreshProfile()
-    local db = GetDB()
     local info = profileFrame.info
+    local me = S.MyProfile()
+    info.nameFs:SetText(Name(ns.Me(), me.class))
+    info.infoFs:SetText("Lvl " .. (me.level or 0) .. " " .. (me.race or "") .. " " .. (UnitClass("player") or ""))
+    info.guildFs:SetText("<" .. (me.guild ~= "" and me.guild or "No Guild") .. ">")
 
-    local myName = GetMyName()
-    local cc = GetClassColor(GetMyClass())
-    info.nameFs:SetText("|c" .. cc .. myName .. "|r")
+    -- (the raw text: the box is edited in place, emoji codes and all)
+    if not profileBio:HasFocus() then profileBio:SetText(me.bio or "") end
 
-    local lvl = UnitLevel("player")
-    local _, cls = UnitClass("player")
-    local race = UnitRace("player")
-    local guild = GetGuildInfo("player") or "No Guild"
-    info.infoFs:SetText("Lvl " .. lvl .. " " .. (race or "") .. " " .. (cls or ""))
-    info.guildFs:SetText("<" .. guild .. ">")
-
-    profileBio:SetText(ReplaceEmojis(db.profile.bio or ""))
-
-    local myPosts = GetMyPosts()
+    local myPosts = S.List(ns.Me())
     info.postsLabel:SetText("|cffaaaaaaMy Posts (" .. #myPosts .. ")|r")
-
-    local contentWidth = info.scrollContent:GetParent():GetWidth() - 12
-    if contentWidth < 20 then contentWidth = 120 end
-    info.scrollContent:SetWidth(contentWidth)
-
-    for i = 1, MAX_ROWS do
-        local row = profilePostRows[i]
-        local entry = myPosts[i]
-        if entry then
-            row:SetWidth(contentWidth)
-            row.timeFs:SetText(FormatTime(entry.post.timestamp))
-            row.textFs:SetText(ReplaceEmojis(entry.post.text))
-            local numC = entry.post.comments and #entry.post.comments or 0
-            row.commentFs:SetText(numC > 0 and (numC .. " comment" .. (numC > 1 and "s" or "")) or "")
-            row.postIdx = entry.idx
-            local idx = entry.idx
-            row.editPostBtn:SetScript("OnClick", function() StartEditPost(idx) end)
-            row.delPostBtn:SetScript("OnClick", function() StartDeletePost(idx) end)
-            row:Show()
-        else
-            row:Hide()
-        end
-    end
-
-    info.scrollContent:SetHeight(math.max(1, #myPosts * 40))
+    FillPostRows(profilePostRows, myPosts, info.scrollContent, 40, false)
 end
 
 ---------------------------------------------------------------------------
@@ -1470,8 +842,8 @@ local function BuildPostDetail(parentFrame)
 
     local function DoSend()
         local txt = commentBox:GetText()
-        if txt and txt:trim() ~= "" and selectedPostIdx then
-            AddComment(selectedPostIdx, txt:trim())
+        if txt and txt:trim() ~= "" and selectedPostId then
+            S.Comment(selectedPostId, txt)
             commentBox:SetText("")
             commentBox:ClearFocus()
             PhoneSocialApp:RefreshPostDetail()
@@ -1509,13 +881,8 @@ local function BuildPostDetail(parentFrame)
     authorBtn:SetPoint("TOPLEFT", authorFs, "TOPLEFT", -2, 2)
     authorBtn:SetPoint("BOTTOMRIGHT", authorFs, "BOTTOMRIGHT", 2, -2)
     authorBtn:SetScript("OnClick", function()
-        local db = GetDB()
-        local post = db.posts[selectedPostIdx]
-        if post then
-            viewedUser = post.author
-            ShowView("user_profile")
-            PhoneSocialApp:RefreshUserProfile()
-        end
+        local post = S.Find(selectedPostId)
+        if post then OpenUser(post.author) end
     end)
     postFrame.authorBtn = authorBtn
 
@@ -1564,6 +931,25 @@ local function BuildPostDetail(parentFrame)
     dpFs:SetText("|cffcc4444Del.|r")
     delPBtn:Hide()
     postFrame.delPostBtn = delPBtn
+
+    -- Like button (everyone's posts; your own like is the only one you can change)
+    local likeBtn = CreateFrame("Button", nil, postFrame)
+    likeBtn:SetSize(58, 14)
+    likeBtn:SetPoint("BOTTOMLEFT", 4, 2)
+    likeBtn.bg = likeBtn:CreateTexture(nil, "BACKGROUND")
+    likeBtn.bg:SetAllPoints()
+    likeBtn.fs = likeBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    likeBtn.fs:SetPoint("CENTER")
+    local lbf = likeBtn.fs:GetFont()
+    if lbf then likeBtn.fs:SetFont(lbf, 8, "OUTLINE") end
+    likeBtn:SetScript("OnClick", function()
+        local post = S.Find(selectedPostId)
+        if post then
+            S.Like(post.id, not S.Liked(post))
+            PhoneSocialApp:RefreshPostDetail()
+        end
+    end)
+    postFrame.likeBtn = likeBtn
 
     postDetailFrame.postInfo = postFrame
 
@@ -1702,37 +1088,53 @@ local function BuildPostDetail(parentFrame)
     end
 end
 
-function PhoneSocialApp:RefreshPostDetail()
-    local db = GetDB()
-    local post = db.posts[selectedPostIdx]
-    if not post then return end
+-- fresh: a post was just opened (scroll to the top). Otherwise (new data
+-- arrived) the scroll stays where it is.
+local editingComment = false  -- an inline comment edit is open: incoming data waits
+
+function PhoneSocialApp:RefreshPostDetail(fresh)
+    local post = S.Find(selectedPostId)
+    if not post then
+        -- (deleted meanwhile, by its author)
+        if currentView == "post_detail" then GoBack() end
+        return
+    end
+    editingComment = false
 
     local content = postDetailFrame.scrollContent
     local scrollW = postDetailFrame.scroll:GetWidth()
     if scrollW and scrollW > 10 then content:SetWidth(scrollW) end
     local info = postDetailFrame.postInfo
-    local cc = GetClassColor(post.authorClass)
-    info.authorFs:SetText("|c" .. cc .. post.author .. "|r")
+    local tag = post.share == "guild" and " |cff44dd66(guild only)|r" or ""
+    info.authorFs:SetText(Name(post.author, post.class) .. tag)
     info.authorBtn:SetSize(info.authorFs:GetStringWidth() + 4, info.authorFs:GetStringHeight() + 4)
-    info.timeFs:SetText(FormatTime(post.timestamp))
+    info.timeFs:SetText(FormatTime(post.t) .. ((post.edited or 0) > 0 and " (edited)" or ""))
     info.textFs:SetText(ReplaceEmojis(post.text))
 
+    -- Like: green when you like it
+    local liked, likes = S.Liked(post), S.Likes(post)
+    info.likeBtn.fs:SetText((liked and "|cffffffffLiked|r" or "|cffbbbbbbLike|r") .. (likes > 0 and (" " .. likes) or ""))
+    if liked then
+        info.likeBtn.bg:SetColorTexture(0.2, 0.5, 0.3, 0.8)
+    else
+        info.likeBtn.bg:SetColorTexture(0.25, 0.27, 0.33, 0.6)
+    end
+
     -- Show edit/delete on own posts
-    local showBtns = IsMe(post.author)
-    if showBtns then
+    if S.IsMine(post) then
         info.editPostBtn:Show()
         info.delPostBtn:Show()
-        info.editPostBtn:SetScript("OnClick", function() StartEditPost(selectedPostIdx) end)
-        info.delPostBtn:SetScript("OnClick", function() StartDeletePost(selectedPostIdx) end)
+        local id = post.id
+        info.editPostBtn:SetScript("OnClick", function() StartEditPost(id) end)
+        info.delPostBtn:SetScript("OnClick", function() StartDeletePost(id) end)
     else
         info.editPostBtn:Hide()
         info.delPostBtn:Hide()
     end
 
-    -- Dynamically size post frame based on text height
+    -- Dynamically size post frame based on text height (+ the button row)
     local textH = info.textFs:GetStringHeight() or 12
-    local btnRow = showBtns and 18 or 4
-    local postH = 15 + textH + btnRow
+    local postH = 15 + textH + 18
     info:SetHeight(postH)
 
     -- Position separator below post frame
@@ -1743,14 +1145,14 @@ function PhoneSocialApp:RefreshPostDetail()
     curY = curY + 4
 
     -- Comments label
-    local comments = post.comments or {}
+    local comments = S.Comments(post)
     postDetailFrame.commLabel:SetText("Comments (" .. #comments .. ")")
     postDetailFrame.commLabel:ClearAllPoints()
     postDetailFrame.commLabel:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -curY)
     curY = curY + 14
 
     -- Position comment rows
-    local myName = GetMyName()
+    local postId = post.id
     for i = 1, 50 do
         local row = detailRows[i]
         local c = comments[i]
@@ -1758,9 +1160,8 @@ function PhoneSocialApp:RefreshPostDetail()
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -curY)
             row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-            local ccc = GetClassColor(c.authorClass)
-            row.authorFs:SetText("|c" .. ccc .. c.author .. "|r")
-            row.timeFs:SetText(FormatTime(c.timestamp))
+            row.authorFs:SetText(Name(c.author, c.class))
+            row.timeFs:SetText(FormatTime(c.t))
             row.textFs:SetText(ReplaceEmojis(c.text))
             row:Show()
             curY = curY + 28
@@ -1774,12 +1175,20 @@ function PhoneSocialApp:RefreshPostDetail()
             row:SetHeight(28)
 
             -- Show edit/delete only on own comments
-            if IsMe(c.author) then
+            if c.author == ns.Me() then
                 row.editBtn:Show()
                 row.delBtn:Show()
-                local commentIdx = i
+                local author, t = c.author, c.t
+                local function Save()
+                    local newText = row.editBox:GetText()
+                    if newText and newText:trim() ~= "" then
+                        S.EditComment(postId, t, newText)
+                    end
+                    PhoneSocialApp:RefreshPostDetail()
+                end
                 row.editBtn:SetScript("OnClick", function()
                     -- Enter inline edit mode — expand row
+                    editingComment = true
                     row.textFs:Hide()
                     row.editBtn:Hide()
                     row.delBtn:Hide()
@@ -1792,23 +1201,11 @@ function PhoneSocialApp:RefreshPostDetail()
                     row.cancelBtn:Show()
                 end)
                 row.delBtn:SetScript("OnClick", function()
-                    DeleteComment(selectedPostIdx, commentIdx)
+                    S.DeleteComment(postId, author, t)
                     PhoneSocialApp:RefreshPostDetail()
                 end)
-                row.saveBtn:SetScript("OnClick", function()
-                    local newText = row.editBox:GetText()
-                    if newText and newText:trim() ~= "" then
-                        EditComment(selectedPostIdx, commentIdx, newText:trim())
-                    end
-                    PhoneSocialApp:RefreshPostDetail()
-                end)
-                row.editBox:SetScript("OnEnterPressed", function()
-                    local newText = row.editBox:GetText()
-                    if newText and newText:trim() ~= "" then
-                        EditComment(selectedPostIdx, commentIdx, newText:trim())
-                    end
-                    PhoneSocialApp:RefreshPostDetail()
-                end)
+                row.saveBtn:SetScript("OnClick", Save)
+                row.editBox:SetScript("OnEnterPressed", Save)
                 row.editBox:SetScript("OnEscapePressed", function()
                     PhoneSocialApp:RefreshPostDetail()
                 end)
@@ -1826,7 +1223,13 @@ function PhoneSocialApp:RefreshPostDetail()
 
     -- Set total scroll content height
     content:SetHeight(math.max(1, curY))
-    postDetailFrame.scroll:SetVerticalScroll(0)
+    if fresh then postDetailFrame.scroll:SetVerticalScroll(0) end
+end
+
+-- New data arrived while a post is open: redraw it, unless you're in the
+-- middle of editing one of your comments there.
+function PhoneSocialApp:PostDetailBusy()
+    return editingComment
 end
 
 ---------------------------------------------------------------------------
@@ -1894,12 +1297,53 @@ local function BuildNewPost(parentFrame)
     if pf then postTxt:SetFont(pf, 9, "OUTLINE") end
     postTxt:SetText("|cffffffffPost|r")
 
+    -- "Guild only" switch: the post (and its likes and comments) only ever
+    -- goes to your guild. Greyed out when you're not in one.
+    local guildSw = CreateFrame("Button", nil, content)
+    guildSw:SetSize(72, 18)
+    guildSw:SetPoint("LEFT", emojiBtn, "RIGHT", 6, 0)
+    guildSw.track = guildSw:CreateTexture(nil, "BACKGROUND")
+    guildSw.track:SetSize(24, 12)
+    guildSw.track:SetPoint("LEFT", 0, 0)
+    guildSw.knob = guildSw:CreateTexture(nil, "ARTWORK")
+    guildSw.knob:SetSize(10, 10)
+    guildSw.fs = guildSw:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    guildSw.fs:SetPoint("LEFT", guildSw.track, "RIGHT", 4, 0)
+    local gsf = guildSw.fs:GetFont()
+    if gsf then guildSw.fs:SetFont(gsf, 8, "OUTLINE") end
+    guildSw.fs:SetText("Guild only")
+    function guildSw:Update()
+        local usable = S.HasGuild() and not editingPostId
+        local on = postToGuild
+        if editingPostId then
+            local post = S.Find(editingPostId)
+            on = post and post.share == "guild" or false
+        end
+        self:SetEnabled(usable)
+        self.knob:ClearAllPoints()
+        if on then
+            self.track:SetColorTexture(0.2, 0.5, 0.3, usable and 1 or 0.4)
+            self.knob:SetColorTexture(0.3, 0.8, 0.4, usable and 1 or 0.4)
+            self.knob:SetPoint("RIGHT", self.track, "RIGHT", -1, 0)
+        else
+            self.track:SetColorTexture(0.25, 0.28, 0.35, usable and 1 or 0.4)
+            self.knob:SetColorTexture(0.5, 0.52, 0.58, usable and 1 or 0.4)
+            self.knob:SetPoint("LEFT", self.track, "LEFT", 1, 0)
+        end
+        if usable then self.fs:SetTextColor(0.8, 0.83, 0.9) else self.fs:SetTextColor(0.4, 0.4, 0.42) end
+    end
+    guildSw:SetScript("OnClick", function(self)
+        postToGuild = not postToGuild
+        self:Update()
+    end)
+
     local statusFs = content:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     statusFs:SetPoint("TOP", postBtn, "BOTTOM", 0, -4)
     local sf = statusFs:GetFont()
     if sf then statusFs:SetFont(sf, 8, "OUTLINE") end
 
     newPostFrame = parentFrame
+    newPostFrame.guildSw = guildSw
     newPostFrame.statusFs = statusFs
     newPostFrame.label = label
     newPostFrame.postTxt = postTxt
@@ -1934,14 +1378,14 @@ local function BuildNewPost(parentFrame)
     postBtn:SetScript("OnClick", function()
         local txt = newPostInput:GetText()
         if txt and txt:trim() ~= "" then
-            if editingPostIdx then
-                EditPost(editingPostIdx, txt:trim())
-                editingPostIdx = nil
+            if editingPostId then
+                S.Edit(editingPostId, txt)
+                editingPostId = nil
                 newPostInput:SetText("")
                 newPostInput:ClearFocus()
                 GoBack()
             else
-                CreatePost(txt:trim())
+                S.Post(txt, (postToGuild and S.HasGuild()) and "guild" or nil)
                 newPostInput:SetText("")
                 newPostInput:ClearFocus()
                 GoBack()
@@ -1960,10 +1404,9 @@ function PhoneSocialApp:RefreshNewPost()
         newPostFrame.scrollContent:SetHeight(18 + 60 + 4 + 18 + 4 + 14 + 10)
     end
     if newPostInput then
-        if editingPostIdx then
+        if editingPostId then
             -- Edit mode: pre-fill with existing post text
-            local db = GetDB()
-            local post = db.posts[editingPostIdx]
+            local post = S.Find(editingPostId)
             if post then
                 newPostInput:SetText(post.text)
             end
@@ -1986,6 +1429,7 @@ function PhoneSocialApp:RefreshNewPost()
     if newPostFrame and newPostFrame.statusFs then
         newPostFrame.statusFs:SetText("")
     end
+    if newPostFrame and newPostFrame.guildSw then newPostFrame.guildSw:Update() end
 end
 
 ---------------------------------------------------------------------------
@@ -2115,10 +1559,8 @@ local function BuildUserProfile(parentFrame)
         row.delPostBtn = delPBtn
 
         row:SetScript("OnClick", function()
-            if row.postIdx then
-                selectedPostIdx = row.postIdx
-                ShowView("post_detail")
-                PhoneSocialApp:RefreshPostDetail()
+            if row.postId then
+                OpenPost(row.postId)
             end
         end)
 
@@ -2131,39 +1573,23 @@ end
 
 function PhoneSocialApp:RefreshUserProfile()
     if not viewedUser then return end
-    local myName = GetMyName()
 
-    -- Try to get profile data and class color
-    local prof = GetDB().profiles[viewedUser]
-    local cc = "ff4488ff"  -- default blue if no class known
-
-    -- Also check posts for class info
-    if not prof then
-        local db = GetDB()
-        for _, post in ipairs(db.posts) do
-            if post.author == viewedUser and post.authorClass then
-                cc = GetClassColor(post.authorClass)
-                break
-            end
-        end
-    else
-        if prof.class and prof.class ~= "" then
-            cc = GetClassColor(prof.class)
+    -- Their profile (asked for when the page opened), else what their posts say
+    local prof = S.Profile(viewedUser)
+    local class = prof.class
+    if not class then
+        for _, post in ipairs(S.List(viewedUser)) do
+            if post.class then class = post.class break end
         end
     end
+    userProfileFrame.nameFs:SetText(Name(viewedUser, class))
 
-    userProfileFrame.nameFs:SetText("|c" .. cc .. viewedUser .. "|r")
-
-    if prof then
+    if prof.t then
         local infoLine = ""
-        if prof.level and prof.level > 0 then
-            infoLine = "Lvl " .. prof.level
-        end
-        if prof.race and prof.race ~= "" then
-            infoLine = infoLine .. " " .. prof.race
-        end
-        if prof.class and prof.class ~= "" then
-            infoLine = infoLine .. " " .. prof.class
+        if prof.level and prof.level > 0 then infoLine = "Lvl " .. prof.level end
+        if prof.race and prof.race ~= "" then infoLine = infoLine .. " " .. prof.race end
+        if class then
+            infoLine = infoLine .. " " .. ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class)
         end
         userProfileFrame.infoFs:SetText(infoLine)
         userProfileFrame.guildFs:SetText(prof.guild and prof.guild ~= "" and ("<" .. prof.guild .. ">") or "")
@@ -2174,50 +1600,30 @@ function PhoneSocialApp:RefreshUserProfile()
         userProfileFrame.bioFs:SetText("|cff555555Profile not yet received.|r")
     end
 
-    local posts = GetPostsByAuthor(viewedUser)
+    local posts = S.List(viewedUser)
     userProfileFrame.countFs:SetText(#posts .. " post" .. (#posts ~= 1 and "s" or ""))
-
-    local contentWidth = userProfileFrame.scrollContent:GetParent():GetWidth() - 12
-    if contentWidth < 20 then contentWidth = 120 end
-    userProfileFrame.scrollContent:SetWidth(contentWidth)
-
-    for i = 1, MAX_ROWS do
-        local row = userProfilePostRows[i]
-        local entry = posts[i]
-        if entry then
-            row:SetWidth(contentWidth)
-            row.timeFs:SetText(FormatTime(entry.post.timestamp))
-            row.textFs:SetText(ReplaceEmojis(entry.post.text))
-            local numC = entry.post.comments and #entry.post.comments or 0
-            row.commentFs:SetText(numC > 0 and (numC .. " comment" .. (numC > 1 and "s" or "")) or "")
-            row.postIdx = entry.idx
-
-            if viewedUser == myName then
-                row.editPostBtn:Show()
-                row.delPostBtn:Show()
-                local idx = entry.idx
-                row.editPostBtn:SetScript("OnClick", function() StartEditPost(idx) end)
-                row.delPostBtn:SetScript("OnClick", function() StartDeletePost(idx) end)
-            else
-                row.editPostBtn:Hide()
-                row.delPostBtn:Hide()
-            end
-
-            row:Show()
-        else
-            row:Hide()
-        end
-    end
-
-    userProfileFrame.scrollContent:SetHeight(math.max(1, #posts * ROW_HEIGHT))
+    FillPostRows(userProfilePostRows, posts, userProfileFrame.scrollContent, ROW_HEIGHT, false)
 end
 
 ---------------------------------------------------------------------------
 -- Init / OnShow / OnHide
 ---------------------------------------------------------------------------
+-- New data from the network (or your own change): redraw what's showing.
+local function Redraw()
+    if not visible then return end
+    if currentView == "feed" then
+        PhoneSocialApp:RefreshFeed()
+    elseif currentView == "post_detail" then
+        if not PhoneSocialApp:PostDetailBusy() then PhoneSocialApp:RefreshPostDetail() end
+    elseif currentView == "profile" then
+        PhoneSocialApp:RefreshProfile()
+    elseif currentView == "user_profile" then
+        PhoneSocialApp:RefreshUserProfile()
+    end
+end
+
 function PhoneSocialApp:Init(parentFrame)
     parent = parentFrame
-    RegisterMyCharacter()
 
     -- Title bar with back button
     titleBar = CreateFrame("Frame", nil, parent)
@@ -2244,7 +1650,7 @@ function PhoneSocialApp:Init(parentFrame)
     titleText:SetPoint("CENTER")
     local tf = titleText:GetFont()
     if tf then titleText:SetFont(tf, 10, "OUTLINE") end
-    titleText:SetText("|cff4488ffFeed|r")
+    titleText:SetText("|cff4488ffRealm Feed|r")
 
     -- Create sub-view frames
     local function MakeSubFrame()
@@ -2267,24 +1673,8 @@ function PhoneSocialApp:Init(parentFrame)
     BuildNewPost(newPostFrame)
     BuildUserProfile(userProfileFrame)
 
-    -- Register addon message prefix and listen for incoming social messages
-    C_ChatInfo.RegisterAddonMessagePrefix(SOCIAL_PREFIX)
-    local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("CHAT_MSG_ADDON")
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    eventFrame:SetScript("OnEvent", function(_, event, ...)
-        if event == "CHAT_MSG_ADDON" then
-            OnSocialMessage(...)
-        elseif event == "PLAYER_ENTERING_WORLD" then
-            UpdateOwnProfile()
-            -- Join the hidden channel once the player is in the world
-            C_Timer.After(5, function()
-                JoinSocialChannel()
-                -- Say hello so existing users know we're here
-                C_Timer.After(2, BroadcastHello)
-            end)
-        end
-    end)
+    -- The network, sync and saving are Core\Social.lua's; we only redraw.
+    ns.OnChange(Redraw)
 end
 
 function PhoneSocialApp:OnShow()
@@ -2292,9 +1682,6 @@ function PhoneSocialApp:OnShow()
     viewStack = {}
     ShowView("feed", true)
     self:RefreshFeed()
-    -- Make sure we're in the channel and say hello
-    JoinSocialChannel()
-    C_Timer.After(1, BroadcastHello)
 end
 
 function PhoneSocialApp:OnHide()
@@ -2303,15 +1690,13 @@ end
 
 -- Navigate directly to a post by its ID (used by notification click)
 function PhoneSocialApp:OpenPostById(postId)
-    local idx, post = FindPostById(postId)
-    if idx and post then
-        selectedPostIdx = idx
-        viewStack = {}  -- clear nav stack, we're coming from outside
-        ShowView("post_detail")
-        self:RefreshPostDetail()
+    local post = S.Find(postId)
+    viewStack = {}  -- clear nav stack, we're coming from outside
+    if post then
+        if post.share == "guild" then feedScope = "guild" end  -- (Back lands in its feed)
+        OpenPost(post.id)
     else
         -- Post not found, just show feed
-        viewStack = {}
         ShowView("feed", true)
         self:RefreshFeed()
     end

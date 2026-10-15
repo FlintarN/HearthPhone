@@ -848,6 +848,16 @@ function PhoneSettingsApp:Init(parentFrame)
         end
     end)
 
+    -- Compact frame: trims the top/bottom bezel, screen stays the same size
+    local compactToggle = CreateToggleRow(displayFrame, "Compact Frame", -140,
+        function() return HearthPhoneDB and HearthPhoneDB.compactFrame end,
+        function(val)
+            HearthPhoneDB.compactFrame = val
+            if HearthPhone_ApplyFrameStyle then HearthPhone_ApplyFrameStyle() end
+        end
+    )
+    table.insert(controls, compactToggle)
+
     -----------------------------------------------------------------------
     -- About subpage
     -----------------------------------------------------------------------

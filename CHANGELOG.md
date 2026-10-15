@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased
+
+### New
+- **Social: Guild feed.** A Guild tab next to Realm shows posts from your guildmates, on any realm and either faction. A **Guild only** switch on New Post keeps a post (and its likes and comments) inside your guild.
+- **Social: likes.** Like a post from its page; the feed shows comment and like counts.
+- **Social: notifications** when someone comments on or likes your post (as well as @mentions).
+- **Compact Frame** (Settings > Display): trims the top and bottom of the phone so it fits your UI better. The screen stays the same size.
+
+### Changed
+- **Social is rebuilt on Wowstagram's network.** Only the author can edit or delete a post or comment, and that's checked for every message. Posts passed on by others are checked with their author, and anyone caught faking is shut out. Logging in no longer makes everyone online answer at once (about three do), long posts aren't cut off, and messages stay under WoW's send limit instead of being dropped. Your old posts, comments and bio come along. Players on older HearthPhone versions are on the old network and won't see new posts until they update.
+- **Phone:** the Dial page and call screen now say plainly that calls are roleplay only, with no audio (addons can't start voice chat). For real voice, group up and use party voice chat.
+
+### Fixed
+- Social: @mention notifications no longer repeat every time the post comes back in a sync.
+- Social: colour codes, links and textures typed into posts are removed.
+- Social: editing your bio no longer saves emoji as broken texture text.

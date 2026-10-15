@@ -22,8 +22,12 @@ A smartphone addon for World of Warcraft. Gives your character a fully functiona
 
 ### Communication
 - **Messages** — Guild, Party, Raid, Instance chat and DM whispers in one unified inbox
-- **Phone** — Simulated call UI. Ring a friend and they get a popup on their phone. It's a gimmick — no actual voice chat, just a fun roleplay feature.
-- **Social Network** — Twitter/Reddit-style feed with posts, comments, emoji reactions, @mention tagging, and profile pages. Syncs with other HearthPhone users on your realm and faction.
+- **Phone** — Simulated call UI. Ring a friend and they get a popup on their phone. Roleplay only — there is no audio, because addons can't start voice chat. For real voice, group up and use WoW's party voice chat.
+- **Social Network** — Twitter/Reddit-style feed with posts, comments, likes, emoji, @mention tagging, and profile pages. Two feeds:
+  - **Realm** — posts from HearthPhone users on your realm and faction
+  - **Guild** — posts from your guildmates, on any realm and either faction. Flip **Guild only** when posting and only your guild ever sees it
+  - Notifications when someone comments on or likes your post, or @mentions you
+  - Only you can edit or delete your posts and comments; HearthPhone checks this for every message, and anyone caught faking posts is shut out
 
 ### Games
 - **Snake** — Classic snake game
@@ -59,6 +63,7 @@ A smartphone addon for World of Warcraft. Gives your character a fully functiona
 ## Features
 
 - Draggable phone frame with realistic bezel
+- Compact frame option (Settings > Display) — trims the top and bottom bezel so the phone takes less space; the screen stays the same size
 - Lock screen with PIN code and swipe to unlock
 - Multi-page home screen with swipe/scroll navigation and page indicator dots
 - App reordering — enter edit mode to rearrange apps with iOS-style wiggle animation
@@ -80,8 +85,10 @@ Place `.png`, `.tga`, or `.blp` image files in the `HearthPhone/Gallery/` folder
 ## For Addon Developers
 
 HearthPhone uses hidden addon message channels for multiplayer features:
-- `xtHearthSocial` — Social network post/comment sync
+- `HearthPhoneSocial` channel + `GUILD` — Social network (prefixes `HPSocial`, `HPSocial2`..`4`). The same network rules as [Wowstagram](https://github.com/FlintarN/wowstagram); details in `dev/NOTES.md`
 - `xtHearthAgar` — Agar.io game state
+
+Tests: `node dev/run.mjs` runs simulated players through the Social network (posting, syncing, forgeries, guild, WoW Forever names).
 
 ## License
 
