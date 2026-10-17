@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-10-17)
 
 ### New
 - **Quests app:** your quest log on the phone. Quests by zone (tap a zone to fold it), what's left on each quest, and All / Tracked / Done filters. Each quest has its own page with objectives, the quest text and rewards, plus Track, Focus (points the waypoint arrow), Map, Share (in a group) and Abandon (tap twice). The home icon shows how many quests are ready to hand in.

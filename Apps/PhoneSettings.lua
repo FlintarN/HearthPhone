@@ -878,7 +878,7 @@ function PhoneSettingsApp:Init(parentFrame)
 
     local aboutVer = aboutFrame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     aboutVer:SetPoint("TOP", aboutTitle, "BOTTOM", 0, -4)
-    aboutVer:SetText("v0.5.0")
+    aboutVer:SetText("v0.6.0")
     aboutVer:SetTextColor(0.5, 0.52, 0.58)
 
     local aboutBy = aboutFrame:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
