@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Hide Frame** (Settings > Display): no phone bezel at all, just the screen with a thin rim. Drag the phone by its top bar.
+
+### Changed
+- **Compact Frame is gone**: Hide Frame replaces it. If you had Compact Frame on, Hide Frame is switched on for you.
+
 ## 0.5.0 (2026-10-15)
 
 ### New

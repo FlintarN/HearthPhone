@@ -11,10 +11,8 @@ local BEZEL_INSET_TOP = 60 * (PHONE_HEIGHT / 512)
 local BEZEL_INSET_BOTTOM = 50 * (PHONE_HEIGHT / 512)
 
 -- Bezel texture rows: top bezel 0-60, screen opening 60-460, bottom bezel 460-512.
--- Compact frame keeps only the outer rim rows, so the screen stays the same size.
 local BEZEL_PX_PER_ROW = PHONE_HEIGHT / 512
 local BEZEL_SCREEN_ROWS = 400
-local BEZEL_COMPACT_ROWS = 14
 
 local ICON_SIZE = 34
 local ICON_PADDING = 10
@@ -268,16 +266,61 @@ bezelMid:SetPoint("BOTTOMRIGHT", bezelBottom, "TOPRIGHT")
 local screen = CreateFrame("Frame", nil, phone)
 screen:SetFrameLevel(phone:GetFrameLevel() + 1)
 
--- Lays out bezel + screen for the normal or compact frame (Settings > Display)
-function HearthPhone_ApplyFrameStyle()
-    local compact = HearthPhoneDB and HearthPhoneDB.compactFrame
-    local topRows = compact and BEZEL_COMPACT_ROWS or 60
-    local bottomRows = compact and BEZEL_COMPACT_ROWS or 52
-    local insetTop = compact and topRows * BEZEL_PX_PER_ROW or BEZEL_INSET_TOP
-    -- Normal frame: screen ends 2 rows above the bottom bezel slice; keep that in compact too
-    local insetBottom = compact and (bottomRows - 2) * BEZEL_PX_PER_ROW or BEZEL_INSET_BOTTOM
+-- Hidden frame: a thin dark rim instead of the bezel. It sits above the screen's
+-- frames so whatever reaches under the bezel (lock screen, status bar) stays inside.
+local RIM = 4
+local rim = CreateFrame("Frame", nil, phone)
+rim:SetAllPoints()
+rim:SetFrameLevel(phone:GetFrameLevel() + 60)
+rim:Hide()
+for _, side in ipairs({
+    { "TOPLEFT", "TOPRIGHT", nil, RIM }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, RIM },
+    { "TOPLEFT", "BOTTOMLEFT", RIM }, { "TOPRIGHT", "BOTTOMRIGHT", RIM },
+}) do
+    local edge = rim:CreateTexture(nil, "OVERLAY")
+    edge:SetPoint(side[1])
+    edge:SetPoint(side[2])
+    if side[3] then edge:SetWidth(side[3]) else edge:SetHeight(side[4]) end
+    edge:SetColorTexture(0.05, 0.05, 0.06, 1)
+    local line = rim:CreateTexture(nil, "OVERLAY", nil, 1)
+    line:SetPoint(side[1])
+    line:SetPoint(side[2])
+    if side[3] then line:SetWidth(1) else line:SetHeight(1) end
+    line:SetColorTexture(0.3, 0.3, 0.34, 1)
+end
 
-    phone:SetHeight((topRows + BEZEL_SCREEN_ROWS + bottomRows) * BEZEL_PX_PER_ROW)
+local function LayOutFrameless()
+    local glassW = PHONE_WIDTH - BEZEL_INSET_LEFT - BEZEL_INSET_RIGHT
+    local glassH = (BEZEL_SCREEN_ROWS + 2) * BEZEL_PX_PER_ROW + 4 -- same screen as with the bezel
+    phone:SetSize(glassW + 2 * RIM, glassH + 2 * RIM)
+    for _, tex in ipairs({ screenBgFallback, screenBg }) do
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", RIM, -RIM)
+        tex:SetPoint("BOTTOMRIGHT", -RIM, RIM)
+    end
+    screen:ClearAllPoints()
+    screen:SetPoint("TOPLEFT", RIM + 2, -(RIM + 2))
+    screen:SetPoint("BOTTOMRIGHT", -(RIM + 2), RIM + 6)
+end
+
+-- Lays out bezel + screen for the phone or the hidden frame (Settings > Display)
+function HearthPhone_ApplyFrameStyle()
+    if HearthPhoneDB and HearthPhoneDB.compactFrame then
+        -- (Compact Frame, 0.5.0, was replaced by Hide Frame)
+        HearthPhoneDB.compactFrame = nil
+        HearthPhoneDB.hideFrame = true
+    end
+    local hidden = HearthPhoneDB and HearthPhoneDB.hideFrame
+    bezelTop:SetShown(not hidden)
+    bezelMid:SetShown(not hidden)
+    bezelBottom:SetShown(not hidden)
+    rim:SetShown(hidden and true or false)
+    if hidden then return LayOutFrameless() end
+
+    local topRows, bottomRows = 60, 52
+    local insetTop, insetBottom = BEZEL_INSET_TOP, BEZEL_INSET_BOTTOM
+
+    phone:SetSize(PHONE_WIDTH, (topRows + BEZEL_SCREEN_ROWS + bottomRows) * BEZEL_PX_PER_ROW)
     bezelTop:SetHeight(topRows * BEZEL_PX_PER_ROW)
     bezelTop:SetTexCoord(0, 1, 0, topRows / 512)
     bezelBottom:SetHeight(bottomRows * BEZEL_PX_PER_ROW)

@@ -664,7 +664,8 @@ function PhoneSettingsApp:Init(parentFrame)
     notifFrame:SetPoint("BOTTOMRIGHT")
     notifFrame:Hide()
 
-    local function CreateToggleRow(parentFrame, label, yOffset, getVal, setVal)
+    -- isEnabled (optional): greyed out and locked while it returns false
+    local function CreateToggleRow(parentFrame, label, yOffset, getVal, setVal, isEnabled)
         local row = CreateFrame("Frame", nil, parentFrame)
         row:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", 6, yOffset)
         row:SetPoint("TOPRIGHT", parentFrame, "TOPRIGHT", -6, yOffset)
@@ -692,6 +693,10 @@ function PhoneSettingsApp:Init(parentFrame)
         knob:SetSize(14, 14)
 
         local function UpdateToggle()
+            local enabled = not isEnabled or isEnabled()
+            row:SetAlpha(enabled and 1 or 0.4)
+            toggle:SetEnabled(enabled)
+            knob:ClearAllPoints()
             if getVal() then
                 trackBg:SetColorTexture(0.2, 0.5, 0.3, 1)
                 knob:SetColorTexture(0.3, 0.8, 0.4, 1)
@@ -848,15 +853,15 @@ function PhoneSettingsApp:Init(parentFrame)
         end
     end)
 
-    -- Compact frame: trims the top/bottom bezel, screen stays the same size
-    local compactToggle = CreateToggleRow(displayFrame, "Compact Frame", -140,
-        function() return HearthPhoneDB and HearthPhoneDB.compactFrame end,
+    -- Hide frame: no phone bezel at all, just the screen with a thin rim
+    local hideFrameToggle = CreateToggleRow(displayFrame, "Hide Frame", -140,
+        function() return HearthPhoneDB and HearthPhoneDB.hideFrame end,
         function(val)
-            HearthPhoneDB.compactFrame = val
+            HearthPhoneDB.hideFrame = val
             if HearthPhone_ApplyFrameStyle then HearthPhone_ApplyFrameStyle() end
         end
     )
-    table.insert(controls, compactToggle)
+    table.insert(controls, hideFrameToggle)
 
     -----------------------------------------------------------------------
     -- About subpage

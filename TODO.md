@@ -26,9 +26,28 @@ Ideas parked for later — one feature at a time.
 ## For Wowstagram (found here)
 - Its "P" handler counts every post from its author as new (6 a minute), so an author answering a hello with 15 of their own pictures loses 9 at every receiver. HearthPhone's fix: only fresh (under 10 min), unseen posts count as new (`S.FRESH` in Core/Social.lua).
 
-## From CurseForge comments
-- **Quest Log app** — the player's quest log on the phone (requested by a user)
-- **Character stats app** — a SinStats-style stat sheet (requested by a user)
+## From CurseForge comments (planned 2026-10-17, Quest Log first)
+
+### 5. Quest Log app (`Apps/PhoneQuestLog.lua`, page "quests")
+Both clients have the modern quest APIs (`C_QuestLog`); guard each call, fall back to `GetQuestLogTitle` & co. where Forever has gaps.
+- **List:** zone headers (collapsible, phone-side only, Blizzard's log untouched), quest rows with level colour, `(Complete)` / `Failed` tags, daily/weekly icon, a progress line under each (first unfinished objective, "3/8"). Scrolls (never pages). Counter "17/35" at the top.
+- **Detail:** title, objectives with ticks (`C_QuestLog.GetQuestObjectives`), the description (`SetSelectedQuest` + `GetQuestLogQuestText`, restore the old selection after), rewards (money, XP, items as icons with tooltips).
+- **Actions on the detail page:** Track/Untrack (`AddQuestWatch`/`RemoveQuestWatch`), Focus (`C_SuperTrack.SetSuperTrackedQuestID`; the waypoint arrow), Show on map, Share (when grouped and shareable), Abandon (behind a confirm; Blizzard's own popup).
+- **Filter switch:** All / Tracked / Complete. Search box maybe later.
+- **Live:** redraw on `QUEST_LOG_UPDATE`, `QUEST_WATCH_LIST_CHANGED`, `QUEST_TURNED_IN`, only while the app is open (throttled).
+- **Home badge:** number of quests ready to hand in.
+- **Tests:** a mock quest log in dev/mock.lua (headers, complete, failed, objectives); list, collapse, filter, detail, Track/Focus calls, missing-API fallbacks.
+- Open: is anything protected in combat (abandon, share)? Then grey those out in combat.
+
+### 6. Character Stats app, SinStats-style (`Apps/PhoneStats.lua`, page "stats")
+A live stat sheet like SinStats: rating and % side by side, grouped, updated as buffs and gear change.
+- **Retail:** item level (equipped/overall), primary stat, Crit, Haste, Mastery, Versatility (dmg/dr), Leech, Avoidance, Speed, Armor, Dodge/Parry/Block for tanks; movement speed live.
+- **Forever:** the Classic-style sheet (Forever plays by Classic rules): AP/SP, crit (melee/ranged/spell), hit, expertise if there, haste, mana regen (casting/not), armor, defence, dodge/parry/block, resistances. Each line only when its API answers, so a missing stat hides instead of erroring.
+- **Layout:** groups (Attributes, Offence, Defence, General), one line each: name, rating, %. Up/down arrows in green/red for a few seconds when a value changes (procs, buffs), as SinStats does.
+- **Options in the app:** pick which lines show; a "Pin" button that shows the sheet as a small movable panel next to the phone (the SinStats way to keep it on screen).
+- **Live:** `UNIT_STATS`, `COMBAT_RATING_UPDATE`, `UNIT_AURA` (player), `PLAYER_EQUIPMENT_CHANGED`, `MASTERY_UPDATE`, `SPEED_UPDATE`, throttled to ~4 per second.
+- **Risk to check first in-game:** Midnight may hand back secret values for some stats in combat. If so, show them with `SetText` (allowed on secrets) and turn off the up/down arrows in combat instead of maths.
+- **Tests:** mock stat functions for both clients, groups/lines hide when an API is missing, change arrows.
 
 ## App ideas
 - Bank app

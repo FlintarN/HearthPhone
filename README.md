@@ -66,7 +66,7 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 ## Features
 
 - Draggable phone frame with realistic bezel
-- Compact frame option (Settings > Display) — trims the top and bottom bezel so the phone takes less space; the screen stays the same size
+- Hide Frame option (Settings > Display) — no phone bezel at all, just the screen with a thin rim
 - Lock screen with PIN code and swipe to unlock
 - Multi-page home screen with swipe/scroll navigation and page indicator dots
 - App reordering — enter edit mode to rearrange apps with iOS-style wiggle animation
