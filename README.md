@@ -57,6 +57,8 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 - **Notes** — Write and save notes
 - **Weather** — Shows your current zone weather
 - **Camera** — Screenshot tool
+- **Quests** — Your quest log on the phone: quests by zone (zones fold), what's left on each, All / Tracked / Done filters, and a page per quest with objectives, text and rewards. Track, Focus (the waypoint arrow), Map, Share and Abandon (tap twice). The icon shows how many quests are ready to hand in
+- **Stats** — A live stat sheet in the style of SinStats: rating and % side by side, grouped, with a green/red arrow when a value moves. Retail shows crit, haste, mastery, versatility and more; WoW Forever shows the Classic sheet (attack and spell power, hit, mana regen, defence, resistances). Edit picks the lines; Pin keeps a small movable panel on screen
 - **DPS Meter** — Full combat dashboard with personal DPS/HPS, group leaderboards (Damage, Healing, Damage Taken, Deaths), and a Death Recap tab mirroring Blizzard's built-in recap with timestamps, overkill, and absorbed damage
 - **Fitness Tracker** — Tracks steps, distance, and activity with route planning on the world map
 - **Music Player** — Play custom MP3 files

@@ -39,6 +39,8 @@ Works on **Retail** and **WoW Forever** (two-word names and all). Apps a game ca
 - **Notes** — Write and save notes
 - **Weather** — Current zone weather
 - **Camera** — Screenshot tool
+- **Quests** — Your quest log by zone, with objectives, rewards, Track, Focus, Map, Share and Abandon. The icon counts quests ready to hand in
+- **Stats** — A SinStats-style live stat sheet (rating and %, up/down arrows), with a pinnable panel. Classic-style stats on WoW Forever
 - **DPS Meter** — Personal DPS/HPS, group leaderboards, and Death Recap with timestamps, overkill, and absorbed damage
 - **Fitness Tracker** — Steps, distance, activity, route planning on the world map
 - **Music Player** — Play custom MP3s from your addon folder

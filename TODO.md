@@ -28,7 +28,9 @@ Ideas parked for later — one feature at a time.
 
 ## From CurseForge comments (planned 2026-10-17, Quest Log first)
 
-### 5. Quest Log app (`Apps/PhoneQuestLog.lua`, page "quests")
+Both built 2026-10-17 (tests in dev/run.mjs). Waiting for an in-game look on Retail and Forever. Not done: a search box in Quests; whether stats come back secret in combat on Midnight (the sheet keeps the last value if a read fails).
+
+### 5. ~~Quest Log app~~ (`Apps/PhoneQuestLog.lua`, page "quests")
 Both clients have the modern quest APIs (`C_QuestLog`); guard each call, fall back to `GetQuestLogTitle` & co. where Forever has gaps.
 - **List:** zone headers (collapsible, phone-side only, Blizzard's log untouched), quest rows with level colour, `(Complete)` / `Failed` tags, daily/weekly icon, a progress line under each (first unfinished objective, "3/8"). Scrolls (never pages). Counter "17/35" at the top.
 - **Detail:** title, objectives with ticks (`C_QuestLog.GetQuestObjectives`), the description (`SetSelectedQuest` + `GetQuestLogQuestText`, restore the old selection after), rewards (money, XP, items as icons with tooltips).
@@ -39,7 +41,7 @@ Both clients have the modern quest APIs (`C_QuestLog`); guard each call, fall ba
 - **Tests:** a mock quest log in dev/mock.lua (headers, complete, failed, objectives); list, collapse, filter, detail, Track/Focus calls, missing-API fallbacks.
 - Open: is anything protected in combat (abandon, share)? Then grey those out in combat.
 
-### 6. Character Stats app, SinStats-style (`Apps/PhoneStats.lua`, page "stats")
+### 6. ~~Character Stats app~~, SinStats-style (`Apps/PhoneStats.lua`, page "stats")
 A live stat sheet like SinStats: rating and % side by side, grouped, updated as buffs and gear change.
 - **Retail:** item level (equipped/overall), primary stat, Crit, Haste, Mastery, Versatility (dmg/dr), Leech, Avoidance, Speed, Armor, Dodge/Parry/Block for tanks; movement speed live.
 - **Forever:** the Classic-style sheet (Forever plays by Classic rules): AP/SP, crit (melee/ranged/spell), hit, expertise if there, haste, mana regen (casting/not), armor, defence, dodge/parry/block, resistances. Each line only when its API answers, so a missing stat hides instead of erroring.

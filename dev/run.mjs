@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua', 'Apps/PhoneAngryBirds.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua', 'Apps/PhoneAngryBirds.lua', 'Apps/PhoneQuestLog.lua', 'Apps/PhoneStats.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -950,9 +950,221 @@ if (WG_FILES) {
   `);
 }
 
+section('Quest Log: the list, folding, filters');
+const QP = await Player('Questa', { realm: 'Argent Dawn' });
+await QP.run(`
+  -- A small quest log, the C_QuestLog way.
+  LOG = {
+    { isHeader = true, title = "Elwynn Forest" },
+    { questID = 1, title = "Kobold Camp Cleanup", level = 5 },
+    { questID = 2, title = "Wolves Across the Border", level = 4 },
+    { isHeader = true, title = "Westfall" },
+    { questID = 3, title = "The Defias Brotherhood", level = 14, frequency = 1 },
+    { questID = 9, title = "A world quest", isTask = true },
+  }
+  OBJ = { [1] = { { text = "Kobold Vermin slain: 4/10", finished = false } },
+          [2] = { { text = "Tough Wolf Meat: 8/8", finished = true } },
+          [3] = { { text = "Defias Messenger slain: 0/1", finished = false } } }
+  DONE = { [2] = true }
+  WATCH, SELECTED, ABANDONED, ABANDON_SET = {}, 0, nil, false
+  C_QuestLog = {
+    GetNumQuestLogEntries = function() return #LOG, 4 end,
+    GetInfo = function(i) return LOG[i] end,
+    IsComplete = function(id) return DONE[id] or false end,
+    IsFailed = function() return false end,
+    GetQuestObjectives = function(id) return OBJ[id] or {} end,
+    GetQuestWatchType = function(id) return WATCH[id] and 0 or nil end,
+    AddQuestWatch = function(id) WATCH[id] = true return true end,
+    RemoveQuestWatch = function(id) WATCH[id] = nil return true end,
+    GetSelectedQuest = function() return SELECTED end,
+    SetSelectedQuest = function(id) SELECTED = id end,
+    SetAbandonQuest = function() ABANDON_SET = SELECTED end,
+    AbandonQuest = function()
+      ABANDONED = ABANDON_SET
+      for i, e in ipairs(LOG) do if e.questID == ABANDONED then table.remove(LOG, i) break end end
+    end,
+    IsPushableQuest = function() return true end,
+    GetMaxNumQuestsCanAccept = function() return 35 end,
+  }
+  SUPER = 0
+  C_SuperTrack = { SetSuperTrackedQuestID = function(id) SUPER = id end, GetSuperTrackedQuestID = function() return SUPER end }
+  GetQuestLogQuestText = function() return "Kobolds have been stealing candles.", "Kill 10 Kobold Vermin." end
+  GetQuestLogRewardMoney = function(id) return id == 1 and 350 or 0 end
+  GetQuestLogRewardXP = function() return 450 end
+  GetNumQuestLogRewards = function() return 1 end
+  GetQuestLogRewardInfo = function() return "Candle", "tex", 2 end
+  GetNumQuestLogChoices = function() return 0 end
+
+  local T = PhoneQuestLogApp._test
+  QPAGE = CreateFrame("Frame", nil, UIParent)
+  PhoneQuestLogApp:Init(QPAGE)
+  PhoneQuestLogApp:OnShow()
+  check(T.shown() == 5, "two zones, three quests (world quests left out): " .. tostring(T.shown()))
+  check(T.ui.count:GetText() == "3/35", "the count: " .. tostring(T.ui.count:GetText()))
+  check(T.row(2).sub:GetText() == "Kobold Vermin slain: 4/10", "a quest shows what's left: " .. tostring(T.row(2).sub:GetText()))
+  check(T.row(3).sub:GetText() == "Ready to turn in", "a done quest says so")
+  check(T.row(5).tag:GetText() == "Daily", "dailies are tagged")
+  check(PhoneQuestLogApp.Badge() == 1, "the home badge counts quests to hand in")
+
+  T.Click(1)
+  check(T.shown() == 3, "a zone folds on a tap: " .. T.shown())
+  check(T.row(1).title:GetText():find("^%+ Elwynn"), "and shows it's folded")
+  T.Click(1)
+  check(T.shown() == 5, "and opens again")
+
+  T.SetFilter("done")
+  check(T.shown() == 2 and T.row(2).data.id == 2, "Done: only quests to hand in, under their zone")
+  T.SetFilter("tracked")
+  check(T.shown() == 0 and T.ui.empty:IsShown(), "Tracked: nothing tracked yet, and it says so")
+  T.SetFilter("all")
+`);
+
+section('Quest Log: a quest page and its buttons');
+await QP.run(`
+  local T = PhoneQuestLogApp._test
+  T.Click(2)
+  check(T.current() and T.current().id == 1, "a tap opens the quest")
+  check(T.ui.detail:IsShown() and not T.ui.list:IsShown(), "on its own page")
+  check(T.ui.dObj:GetText():find("Kobold Vermin"), "objectives")
+  check(T.ui.dDesc:GetText():find("candles"), "the quest text")
+  check(SELECTED == 0, "Blizzard's selected quest is put back after reading")
+  check(T.ui.icons[1] and T.ui.icons[1]:IsShown() and T.ui.icons[1].count:GetText() == 2, "reward items with counts")
+
+  T.ui.track:GetScript("OnClick")(T.ui.track)
+  check(WATCH[1], "Track tracks it")
+  check(T.ui.track.fs:GetText() == "Tracked", "and the button says so")
+  T.ui.focus:GetScript("OnClick")(T.ui.focus)
+  check(SUPER == 1, "Focus points the arrow at it")
+  T.ui.focus:GetScript("OnClick")(T.ui.focus)
+  check(SUPER == 0, "a second tap lets go")
+  check(not T.ui.share:IsEnabled(), "Share is greyed out when you're not in a group")
+  GROUP = { "Friend" }
+  T.Close() T.Click(2)
+  check(T.ui.share:IsEnabled(), "and usable in one")
+  GROUP = {}
+
+  T.ui.abandon:GetScript("OnClick")(T.ui.abandon)
+  check(ABANDONED == nil and T.ui.abandon.fs:GetText():find("again"), "Abandon asks first (tap again)")
+  Advance(5)
+  check(T.ui.abandon.fs:GetText() == "Abandon", "and stops asking after a few seconds")
+  T.ui.abandon:GetScript("OnClick")(T.ui.abandon)
+  T.ui.abandon:GetScript("OnClick")(T.ui.abandon)
+  check(ABANDONED == 1, "two taps abandon it")
+  check(T.current() == nil and T.ui.list:IsShown(), "back to the list")
+  check(T.shown() == 4, "without that quest")
+  T.SetFilter("tracked")
+  check(T.shown() == 0, "(it was tracked; gone from Tracked too)")
+  T.SetFilter("all")
+`);
+
+section('Quest Log: the old quest API (fallback)');
+await QP.run(`
+  local saved = C_QuestLog
+  C_QuestLog = nil
+  OLD = { { "Durotar", nil, nil, true }, { "Sarkoth", 3, nil, false, false, 1, nil, 790 }, { "Vile Familiars", 4, nil, false, false, nil, nil, 792 } }
+  GetNumQuestLogEntries = function() return #OLD end
+  GetQuestLogTitle = function(i) return table.unpack(OLD[i], 1, 8) end
+  GetNumQuestLeaderBoards = function(i) return i == 3 and 1 or 0 end
+  GetQuestLogLeaderBoard = function() return "Vile Familiar slain: 2/12", "monster", false end
+  local rows = PhoneQuestLogApp._test.Rows()
+  check(#rows == 3, "headers and quests from GetQuestLogTitle: " .. #rows)
+  check(PhoneQuestLogApp.Q.State(rows[2]) == "complete", "complete from the old flag")
+  check(PhoneQuestLogApp.Q.Progress(rows[3]) == "Vile Familiar slain: 2/12", "objectives from the leader boards")
+  C_QuestLog = saved
+`);
+
+section('Stats: the Retail sheet');
+const SP = await Player('Stato', { realm: 'Argent Dawn' });
+await SP.run(`
+  UnitClass = function() return "Rogue", "ROGUE", 4 end
+  GetAverageItemLevel = function() return 250.4, 248.1 end
+  GetUnitSpeed = function() return 0, 7 end
+  UnitStat = function(_, i) return 1000, 2000 + i end
+  GetSpecialization = function() return 1 end
+  GetSpecializationInfo = function() return 259, "Assassination", "", "", "DAMAGER", 2 end
+  GetSpecializationRole = function() return "DAMAGER" end
+  CRIT = 25.5
+  GetCritChance = function() return CRIT end
+  GetSpellCritChance = function() return 10 end
+  GetRangedCritChance = function() return 5 end
+  GetCombatRating = function(id) return 1000 + id end
+  GetHaste = function() return 15 end
+  GetMasteryEffect = function() return 40 end
+  GetCombatRatingBonus = function() return 5 end
+  GetVersatilityBonus = function() return 0 end
+  GetLifesteal = function() return 2 end
+  UnitArmor = function() return 3000, 3100 end
+  GetDodgeChance = function() return 3 end
+
+  local T = PhoneStatsApp._test
+  local function Line(key)
+    for _, d in ipairs(T.Read()) do if d.key == key then return d end end
+  end
+  check(Line("crit").value == "25.50%" and Line("crit").rating == "1009", "crit: % and rating side by side")
+  check(Line("primary").label == "Agility" and Line("primary").value == "2002", "the spec's primary stat, by name")
+  check(Line("ilvl").value == "248.1", "equipped item level")
+  check(Line("speed").value == "100%", "move speed")
+  check(Line("vers").value == "5.00% / 5.00%", "versatility: damage / reduction")
+  check(Line("crit").shown and not Line("leech").shown and not Line("dodge").shown, "leech and (for a damage dealer) dodge start hidden")
+
+  CRIT = 30
+  check(Line("crit").dir == 1, "a stat that went up gets an up arrow")
+  Advance(4)
+  check(Line("crit").dir == nil, "for a few seconds")
+
+  local keep = GetMasteryEffect
+  GetMasteryEffect = nil
+  check(Line("mastery") == nil, "a stat the client can't give is left out")
+  GetMasteryEffect = keep
+  GetHaste = function() error("secret in combat") end
+  check(Line("haste") and Line("haste").value == "15.00%", "a read that fails keeps the last value")
+  GetHaste = function() return 15 end
+
+  SPAGE = CreateFrame("Frame", nil, UIParent)
+  PhoneStatsApp:Init(SPAGE)
+  PhoneStatsApp:OnShow()
+  local before = T.shown()
+  T.Edit()
+  check(T.shown() > before, "Edit shows the hidden lines too")
+  local leechRow
+  for i = 1, T.shown() do local r = T.row(i) if r.data and r.data.key == "leech" then leechRow = r end end
+  leechRow:GetScript("OnClick")(leechRow)
+  T.Edit()
+  check(Line("leech").shown and HearthPhoneDB.stats.picked.leech == true, "a tap in Edit picks a line, and it's saved")
+
+  T.Pin()
+  check(T.pin() and T.pin():IsShown() and HearthPhoneDB.stats.pinned, "Pin puts a panel on screen, and remembers it")
+  check(T.pin().lines[1] and T.pin().lines[1].label:GetText() ~= nil, "with the picked lines")
+  T.Pin()
+  check(not T.pin():IsShown() and not HearthPhoneDB.stats.pinned, "Unpin takes it away")
+`);
+
+section('Stats: the Classic sheet on WoW Forever');
+const SF = await Player('Mage Lady', { game: 'forever' });
+await SF.run(`
+  UnitClass = function() return "Mage", "MAGE", 8 end
+  UnitStat = function(_, i) return 50, 60 + i end
+  GetSpellBonusDamage = function(school) return school == 3 and 300 or 200 end
+  GetSpellCritChance = function() return 7.5 end
+  GetSpellHitModifier = function() return 3 end
+  GetManaRegen = function() return 2, 0.5 end
+  UnitAttackPower = function() return 20, 0, 0 end
+  GetCritChance = function() return 5 end
+  GetMasteryEffect = function() return 40 end
+  UnitResistance = function() return 0, 10 end
+  local lines = {}
+  for _, d in ipairs(PhoneStatsApp._test.Read()) do lines[d.key] = d end
+  check(lines.sp and lines.sp.value == "300" and lines.sp.shown, "spell power: the best school")
+  check(lines.int and lines.spi, "all five attributes")
+  check(lines.mp5 and lines.mp5.value == "10 / 3", "mana regen per 5 s, out of / while casting")
+  check(lines.mastery == nil and lines.vers == nil, "no Retail stats")
+  check(lines.ap and not lines.ap.shown, "melee lines start hidden for a mage")
+  check(lines.res2 and not lines.res2.shown, "resistances are there to pick")
+`);
+
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and k ~= "PhoneQuestLogApp" and k ~= "PhoneStatsApp" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
 }
 

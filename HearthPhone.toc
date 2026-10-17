@@ -44,4 +44,6 @@ Apps\WowSoFit.lua
 Apps\PhoneRoguelike.lua
 Apps\PhoneTowerDefense.lua
 Apps\PhoneWowstagram.lua
+Apps\PhoneQuestLog.lua
+Apps\PhoneStats.lua
 HearthPhone.lua

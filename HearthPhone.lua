@@ -79,6 +79,17 @@ local apps = {
         page = "calendar",
     },
     {
+        label = "Quests",
+        texture = "Interface\\Icons\\INV_Misc_Book_08",
+        page = "quests",
+        badge = function() return PhoneQuestLogApp and PhoneQuestLogApp.Badge() end,
+    },
+    {
+        label = "Stats",
+        texture = "Interface\\Icons\\Ability_Warrior_StrengthOfArms",
+        page = "stats",
+    },
+    {
         label = "DPS Meter",
         texture = "Interface\\Icons\\Ability_Warrior_BattleShout",
         page = "dpsmeter",
@@ -437,6 +448,7 @@ MakeAppPage("camera"); MakeAppPage("gallery"); MakeAppPage("battleship")
 MakeAppPage("toys"); MakeAppPage("social"); MakeAppPage("agario")
 MakeAppPage("settings"); MakeAppPage("phone"); MakeAppPage("roguelike")
 MakeAppPage("towerdefense"); MakeAppPage("wowstagram")
+MakeAppPage("quests"); MakeAppPage("stats")
 
 -- Map page names to app objects for OnShow/OnHide
 pg.appMap = {
@@ -453,6 +465,7 @@ pg.appMap = {
     roguelike = PhoneRoguelikeGame,
     towerdefense = PhoneTowerDefenseGame,
     wowstagram = PhoneWowstagramApp,
+    quests = PhoneQuestLogApp, stats = PhoneStatsApp,
 }
 
 -- Multi-page home screen state
@@ -1151,6 +1164,34 @@ local function CreateAppButton(parentFrame, appData)
     label:SetText(appData.label)
     label:SetTextColor(0.75, 0.75, 0.8, 1)
     do local f = label:GetFont(); if f then label:SetFont(f, 8, "OUTLINE") end end
+
+    -- A count in the corner (appData.badge returns a number or nil), checked
+    -- every second while the icon is on screen.
+    if appData.badge then
+        local badge = CreateFrame("Frame", nil, btn)
+        badge:SetSize(13, 13)
+        badge:SetPoint("TOPRIGHT", 4, 4)
+        badge:SetFrameLevel(btn:GetFrameLevel() + 3)
+        local dot = badge:CreateTexture(nil, "ARTWORK")
+        dot:SetAllPoints()
+        dot:SetTexture("Interface\\COMMON\\Indicator-Red")
+        dot:SetTexCoord(0.2, 0.8, 0.2, 0.8)
+        local num = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        num:SetPoint("CENTER", 0, 0)
+        do local f = num:GetFont(); if f then num:SetFont(f, 8, "OUTLINE") end end
+        num:SetTextColor(1, 1, 1)
+        badge:Hide()
+        local wait = 0
+        btn:HookScript("OnUpdate", function(_, elapsed)
+            wait = wait - elapsed
+            if wait > 0 then return end
+            wait = 1
+            local ok, n = pcall(appData.badge)
+            n = ok and n or nil
+            badge:SetShown(n ~= nil)
+            num:SetText(n and (n > 9 and "9+" or n) or "")
+        end)
+    end
 
     -- Edit mode highlight overlays
     local editGlow = btn:CreateTexture(nil, "OVERLAY")

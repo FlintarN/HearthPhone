@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### New
+- **Quests app:** your quest log on the phone. Quests by zone (tap a zone to fold it), what's left on each quest, and All / Tracked / Done filters. Each quest has its own page with objectives, the quest text and rewards, plus Track, Focus (points the waypoint arrow), Map, Share (in a group) and Abandon (tap twice). The home icon shows how many quests are ready to hand in.
+- **Stats app**, in the style of SinStats: a live stat sheet with rating and % side by side and a green or red arrow for a few seconds when a stat moves. Retail: item level, move speed, primary stat, crit, haste, mastery, versatility, leech, avoidance, speed, armor, dodge/parry/block. WoW Forever gets the Classic sheet: attributes, attack and spell power, crit and hit, mana regen, defence, resistances. **Edit** picks which lines show, **Pin** keeps a small movable panel on screen.
 - **Hide Frame** (Settings > Display): no phone bezel at all, just the screen with a thin rim. Drag the phone by its top bar.
 
 ### Changed
