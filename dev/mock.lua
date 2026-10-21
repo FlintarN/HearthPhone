@@ -245,15 +245,31 @@ StopSound = function() end
 -- Guild and hidden chat channels.
 IN_GUILD = false
 IsInGuild = function() return IN_GUILD end
-CHANNELS, CHANNEL_NAMES, NEXT_CHANNEL = {}, {}, 5
-JoinTemporaryChannel = function(name)
-    if not CHANNELS[name] then
-        CHANNELS[name] = NEXT_CHANNEL
-        CHANNEL_NAMES[NEXT_CHANNEL] = name
-        NEXT_CHANNEL = NEXT_CHANNEL + 1
+-- As WoW does it: the game's own channels (General is 1, Trade 2...) and a
+-- new channel takes the lowest free number. GAME_CHANNELS_LATE: the game
+-- hasn't put you in its channels yet (a slow login).
+CHANNELS, CHANNEL_NAMES = {}, {}
+local function JoinAt(name)
+    local n = 1
+    while CHANNEL_NAMES[n] do n = n + 1 end
+    CHANNELS[name], CHANNEL_NAMES[n] = n, name
+end
+function JoinGameChannels()
+    for _, name in ipairs({ "General", "Trade", "LocalDefense", "LookingForGroup" }) do
+        if not CHANNELS[name] then JoinAt(name) end
     end
 end
-GetChannelName = function(name) return CHANNELS[name] or 0 end
+if not GAME_CHANNELS_LATE then JoinGameChannels() end
+JoinTemporaryChannel = function(name)
+    if not CHANNELS[name] then JoinAt(name) end
+end
+GetChannelName = function(name)
+    if type(name) == "number" then
+        if CHANNEL_NAMES[name] then return name, CHANNEL_NAMES[name] end
+        return 0
+    end
+    return CHANNELS[name] or 0
+end
 GetRealmName = function() return REALM_NAME or "Realm" end
 GetNormalizedRealmName = function() return (GetRealmName():gsub("[%s%-]", "")) end
 LeaveChannelByName = function(name)

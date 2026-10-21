@@ -756,12 +756,19 @@ function S.Hello()
     return said
 end
 
--- Join the realm channel and say hello. Joining takes a moment the first
--- time, so it tries a few times.
+-- Join the realm channel and say hello: after the game's own channels
+-- (General stays 1, Trade 2...), or after half a minute if they never come
+-- (you left General). Joining takes a moment the first time, so it tries a
+-- few times.
+S.CHANNEL_WAIT = 30
 function S.Connect()
     if not ns.db.network then return end
-    local tries = 0
+    local tries, waited = 0, 0
     local function Try()
+        if not Net.Online() and not Net.GameChannelsIn() and waited < S.CHANNEL_WAIT then
+            waited = waited + 2
+            return ns.After(2, Try)
+        end
         tries = tries + 1
         Net.Join()
         if Net.Online() then
@@ -774,7 +781,7 @@ function S.Connect()
         end
     end
     AskRoster()
-    ns.After(3, Try) -- chat channels aren't ready right at login
+    ns.After(2, Try)
 end
 
 -- Your profile in the shared list too, so your other characters see it.

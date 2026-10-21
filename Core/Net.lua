@@ -198,6 +198,13 @@ function Net.Online()
     return ChannelId(Net.CHANNEL) ~= nil
 end
 
+-- Whether the game has put you in its own channels yet (General is
+-- channel 1). A channel takes the lowest free number, so joining ours
+-- before them would make it 1 and push General down.
+function Net.GameChannelsIn()
+    return GetChannelName ~= nil and (GetChannelName(1) or 0) ~= 0
+end
+
 ---------------------------------------------------------------------------
 -- WoW's limit: each prefix may send a burst of about ten messages, then
 -- about one a second, and newer clients DROP what goes over. So we keep to

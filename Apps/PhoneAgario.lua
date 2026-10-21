@@ -831,8 +831,21 @@ end
 ---------------------------------------------------------------------------
 -- Channel setup
 ---------------------------------------------------------------------------
+-- After the game's own channels (General stays 1), or after half a minute
+-- if they never come; one wait at a time (login and reload both ask).
+local joinWaited, joinWaiting = 0, false
 local function JoinChannel()
     local chanId = GetChannelName(CHANNEL_NAME)
+    if chanId == 0 and not ns.Net.GameChannelsIn() and joinWaited < 30 then
+        if joinWaiting then return end
+        joinWaiting = true
+        C_Timer.After(2, function()
+            joinWaiting = false
+            joinWaited = joinWaited + 2
+            JoinChannel()
+        end)
+        return
+    end
     if chanId == 0 then
         JoinTemporaryChannel(CHANNEL_NAME)
         C_Timer.After(1, function()

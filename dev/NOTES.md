@@ -87,3 +87,4 @@ An entry in `apps` (HearthPhone.lua) can have `requires = function() ... end`. A
 - A post counts as **new** (6 a minute) only when it's from its author, unseen, and under 10 minutes old (`S.FRESH`). Otherwise the author answering a hello with 15 of their own posts would lose 9 of them at every receiver. (Wowstagram counts every own post as new; worth porting there.)
 - Show raw text in an edit box (emoji shortcodes), never the drawn text with `|T` codes: saving would strip the `|` and store junk.
 - New data redraws the open page, except while you're editing a comment in place (`PhoneSocialApp:PostDetailBusy`).
+- Join a hidden chat channel only after the game's own (`ns.Net.GameChannelsIn()`: channel 1 exists), or after 30 s. A new channel takes the lowest free number, so joining first steals 1 from General. Every channel join (Social, Agar.io, anything new) follows this; tests in "Chat channel numbers" (the mock numbers channels like WoW).

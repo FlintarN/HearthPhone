@@ -26,11 +26,12 @@ const players = [];
 // realm: the player's realm. game: 'retail' (Name-Realm ids) or 'forever'
 // (no realms: ids are names, "First Last"). guild: players in the same one
 // hear each other on GUILD. old: an old HearthPhoneDB.social to migrate.
-async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = null, roster = [], old = null, wowstagram = false } = {}) {
+async function Player(name, { realm = 'Argent Dawn', game = 'retail', guild = null, roster = [], old = null, wowstagram = false, lateChannels = false } = {}) {
   const lua = await factory.createEngine();
   lua.global.set('PLAYER_NAME', name);
   lua.global.set('REALM_NAME', realm);
   lua.global.set('BUILD_TOC', game === 'forever' ? 16001 : 120001);
+  lua.global.set('GAME_CHANNELS_LATE', lateChannels);
   await lua.doString(readFileSync(join(here, 'mock.lua'), 'utf8'));
   // Everyone shares one clock (a newcomer's posts aren't "from the future").
   if (players.length) {
@@ -948,6 +949,37 @@ if (WG_FILES) {
     local ok2 = pcall(function() PhoneWowstagramApp:OnHide() PhoneWowstagramApp:OnShow() end)
     check(ok2, "opening it again is calm too")
   `);
+}
+
+section('Chat channel numbers');
+{
+  const ON_TIME = await Player('Chanel', { realm: 'Argent Dawn' });
+  const SLOW = await Player('Slowpoke', { realm: 'Argent Dawn', lateChannels: true });
+  const NOGEN = await Player('Nogen', { realm: 'Argent Dawn', lateChannels: true });
+  await Tick(1, 12);
+  await ON_TIME.run(`
+    check(select(2, GetChannelName(1)) == "General", "a normal login: General is still channel 1")
+    check(GetChannelName(ns.Net.CHANNEL) >= 5, "ours comes after the game's own: " .. GetChannelName(ns.Net.CHANNEL))
+    PhoneAgarioGame:Init(CreateFrame("Frame", nil, UIParent))
+  `);
+  await SLOW.run(`
+    check(not ns.Net.Online(), "a slow login: we wait for General")
+    PhoneAgarioGame:Init(CreateFrame("Frame", nil, UIParent))
+  `);
+  await Tick(1, 6);
+  await SLOW.run(`
+    check(GetChannelName("xtHearthAgar") == 0, "Agar.io waits too")
+    JoinGameChannels()
+  `);
+  await Tick(1, 8);
+  await SLOW.run(`
+    check(ns.Net.Online() and select(2, GetChannelName(1)) == "General" and GetChannelName(ns.Net.CHANNEL) >= 5,
+      "then joins after it: General 1, ours " .. GetChannelName(ns.Net.CHANNEL))
+    check(GetChannelName("xtHearthAgar") >= 5, "and Agar.io after it too")
+  `);
+  await Tick(1, 30);
+  await NOGEN.run(`check(ns.Net.Online(), "no General at all (left it): joined after half a minute anyway")`);
+  await ON_TIME.run(`check(GetChannelName("xtHearthAgar") >= 5, "Agar.io on a normal login: after the game's channels")`);
 }
 
 section('Quest Log: the list, folding, filters');

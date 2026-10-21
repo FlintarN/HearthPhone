@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- HearthPhone no longer takes chat channel 1 from General on a slow login, which made `/1` stop reaching General. Social and Agar.io now join their hidden channels only after the game's own channels are in (or after half a minute, if you've left General).
+
 ## 0.6.0 (2026-10-17)
 
 ### New
