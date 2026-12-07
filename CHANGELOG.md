@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-07)
 
 ### New
 - **Chess:** play a friend (challenge them from the app, like Tic-Tac-Toe) or the computer (Easy or Hard). Every rule: castling, en passant, promotion (you pick the piece), check, mate, stalemate, the 50-move rule, threefold repetition and too little material. Tap a piece to see where it can go. The colours swap each game, Resign any time, and a score line per opponent. A lost whisper no longer stalls a game: each move is resent until your friend's phone confirms it.

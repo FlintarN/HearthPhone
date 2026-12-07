@@ -2,7 +2,7 @@
 ## Title: HearthPhone
 ## Notes: A phone-style UI panel for quick access to Blizzard panels
 ## Author: FlintarN
-## Version: 0.6.0
+## Version: 0.7.0
 ## SavedVariables: HearthPhoneDB WowSoFitDB
 ## OptionalDeps: Wowstagram
 
