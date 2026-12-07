@@ -19,6 +19,13 @@ Works on **Retail** and **WoW Forever** (two-word names and all). Apps a game ca
 - **Tetris** — By the official rules: hold, SRS rotation, lock delay, T-spins
 - **Tic-Tac-Toe** — Challenge friends or the computer (Easy/Hard)
 - **Battleship** — Challenge friends or the computer; sealed boards keep it honest
+- **Chess** — Challenge a friend or the computer (Easy/Hard); the full rules
+- **Bomberman** — Against up to three computer bombers, or a friend in real time; power-ups, last one standing wins
+- **Loot Ninja** — Slice the flying loot with the mouse, avoid the bombs
+- **Connect Four** — Challenge a friend or the computer (Easy/Hard)
+- **Trivia** — A Warcraft quiz, solo or against a friend
+- **Worms** — Turn-based artillery against the computer or a friend: Bazooka and Grenade, mind the wind
+- **Pinball** — A WoW-themed table with bumpers, lanes, drop targets and a score multiplier
 - **Candy Crush** — Match-3 puzzle
 - **2048** — Sliding number tiles
 - **Minesweeper** — Flag the mines, chording, best time
@@ -51,6 +58,8 @@ Works on **Retail** and **WoW Forever** (two-word names and all). Apps a game ca
 
 - Draggable phone with realistic bezel
 - Hide Frame option (Settings > Display) removes the phone bezel completely: just the screen with a thin rim
+- Minimap button to open or close the phone (or type /phone)
+- Power button on the side of the phone: turns it off by sliding it to the screen edge; click the edge to bring it back
 - Lock screen with PIN code
 - Multi-page home screen with swipe navigation
 - App reordering with iOS-style edit mode

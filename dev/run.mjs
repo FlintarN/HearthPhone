@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const addon = join(here, '..');
 // The files the Social app needs, in .toc order.
-const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua', 'Apps/PhoneAngryBirds.lua', 'Apps/PhoneQuestLog.lua', 'Apps/PhoneStats.lua'];
+const FILES = ['Core/Init.lua', 'Core/Net.lua', 'Core/Social.lua', 'Apps/PhoneFriends.lua', 'Apps/PhonePresence.lua', 'Apps/PhoneSocial.lua', 'Apps/PhoneWowstagram.lua', 'Apps/PhoneTetris.lua', 'Apps/PhoneCandyCrush.lua', 'Apps/PhoneMinesweeper.lua', 'Apps/PhoneSnake.lua', 'Apps/PhoneGameChallenge.lua', 'Apps/PhoneTicTacToe.lua', 'Apps/PhoneBattleship.lua', 'Apps/PhoneChess.lua', 'Apps/PhoneBomberman.lua', 'Apps/PhoneLootNinja.lua', 'Apps/PhoneConnectFour.lua', 'Apps/PhoneTrivia.lua', 'Apps/PhoneWorms.lua', 'Apps/PhonePinball.lua', 'Apps/PhoneWordle.lua', 'Apps/PhoneSpaceShooter.lua', 'Apps/PhoneAgario.lua', 'Apps/PhoneAngryBirds.lua', 'Apps/PhoneQuestLog.lua', 'Apps/PhoneStats.lua'];
 // Wowstagram, when it's next to HearthPhone (for the Wowstagram app tests).
 const WG = join(addon, '..', 'Wowstagram');
 let WG_FILES = null;
@@ -589,6 +589,190 @@ await A.run(`
   check(T.state().over and T.state().tally.me == 1, "a win counts in the score line")
 `);
 
+section('Chess: the rules, a friend, the computer');
+await A.run(`
+  local T = PhoneChessGame._test
+  local R, Sq = T.R, T.Sq
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneChessGame:Init(page)
+  -- The rules: move counts from the start (perft)
+  local function Perft(pos, d)
+    if d == 0 then return 1 end
+    local n = 0
+    for _, m in ipairs(R.Moves(pos)) do n = n + Perft(R.Apply(pos, m), d - 1) end
+    return n
+  end
+  local start = R.NewPosition()
+  check(Perft(start, 1) == 20 and Perft(start, 2) == 400 and Perft(start, 3) == 8902, "perft 20 / 400 / 8902 from the start")
+  local function Click(name) T.Click(Sq(name)) end
+  -- A friend: I'm White (I challenged), Fool's mate against me
+  T.Friend("Bram-Silvermoon", true)
+  check(T.state().mySide == "w" and T.state().gameNo == 1, "the challenger plays White")
+  T.Data("Bram-Silvermoon", "M:1:1:e7e5")
+  check(T.state().ply == 0, "a move from them on my turn is ignored")
+  Click("f2") Click("f3")
+  check(T.state().ply == 1 and T.state().pending and T.state().pending.text == "f2f3", "my move waits for their answer")
+  T.Data("Bram-Silvermoon", "M:1:2:e7e4")
+  check(T.state().ply == 1, "an illegal move from them is ignored")
+  T.Data("Bram-Silvermoon", "M:1:3:e7e5")
+  check(T.state().ply == 1, "a move with the wrong number is ignored")
+  T.Data("Bram-Silvermoon", "A:1:1")
+  check(T.state().pending == nil, "their answer clears my waiting move")
+  T.Data("Bram-Silvermoon", "M:1:2:e7e5")
+  check(T.state().ply == 2 and T.state().pos.board[Sq("e5")] == "p", "their move counts")
+  T.Data("Bram-Silvermoon", "M:1:2:e7e5")
+  check(T.state().ply == 2, "a resent move is played once")
+  Click("g2") Click("g4")
+  T.Data("Bram-Silvermoon", "M:1:4:d8h4")
+  local st = T.state()
+  check(st.over and st.tally.them == 1 and st.result:find("Checkmate"), "Fool's mate: they win, the score counts it")
+  -- Rematch: colours swap; a NEW of theirs mid-game changes nothing
+  T.New()
+  check(T.state().gameNo == 2 and T.state().mySide == "b" and not T.state().over, "rematch: I play Black")
+  T.Data("Bram-Silvermoon", "NEW:3")
+  check(T.state().gameNo == 2, "no rematch while a game runs")
+  T.Data("Bram-Silvermoon", "M:1:1:e2e4")
+  check(T.state().ply == 0, "a move from the old game is ignored")
+  T.Data("Bram-Silvermoon", "M:2:1:e2e4")
+  check(T.state().ply == 1, "their first move as White")
+  T.Data("Bram-Silvermoon", "RESIGN:2")
+  check(T.state().over and T.state().tally.me == 1, "they resign: I win")
+  -- Promotion: a click asks which piece
+  T.New()
+  local pos = T.state().pos
+  for i = 1, 64 do pos.board[i] = "" end
+  pos.board[Sq("e1")], pos.board[Sq("h8")], pos.board[Sq("a7")] = "K", "k", "P"
+  pos.castle, pos.side = "", "w"
+  check(T.state().mySide == "w", "White again")
+  Click("a7") Click("a8")
+  check(T.PromoShown() and T.state().ply == 0, "promotion asks first")
+  T.Promo(2)
+  check(T.state().pos.board[Sq("a8")] == "R" and T.state().pending.text == "a7a8r", "a rook, sent as a7a8r")
+  -- The computer answers; resigning counts as a loss
+  T.SetLevel("hard")
+  T.Computer()
+  Click("e2") Click("e4")
+  Advance(1)
+  check(T.state().ply == 2 and not T.state().pvp, "the computer answers")
+  local before = T.state().tally.them
+  T.Resign()
+  check(T.state().over and T.state().tally.them == before + 1, "resigning to the computer counts")
+  T.New()
+  check(T.state().mySide == "b", "the colours swap against the computer too")
+  Advance(1)
+  check(T.state().ply == 1, "the computer opens as White")
+`);
+
+section('Bomberman: the arena, bombs, keys, the computers');
+await A.run(`
+  local G = PhoneBombermanGame._test
+  local BM = G.BM
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 274)
+  PhoneBombermanGame:Init(page)
+  PhoneBombermanGame:OnShow()
+  -- The arena
+  local st = BM.New({ seed = 7, seats = 4, cpus = { [2] = true, [3] = true, [4] = true } })
+  check(st.grid[1][1] == "#" and st.grid[3][3] == "#" and st.grid[2][2] == "" and st.grid[2][3] == "" and st.grid[3][2] == "", "walls, and the start corners are clear")
+  -- A bomb: breaks the brick next to it after the fuse, and catches whoever stands in it
+  local t = BM.New({ seed = 1, seats = 2 })
+  t.grid[2][4] = "b"
+  t.players[2].alive = true
+  BM.Command(t, 1, { type = "bomb" })
+  BM.Step(t)
+  check(#t.bombs == 1, "a bomb is dropped")
+  for i = 1, BM.FUSE do BM.Step(t) end
+  check(t.grid[2][4] == "" and #t.bombs == 0, "the blast breaks the brick")
+  check(not t.players[1].alive and t.over and t.winner == 2, "standing on your own bomb: you're out, the other wins")
+  -- Keys: the last direction held wins; letting go stands still
+  G.New()
+  G.Key("RIGHT")
+  check(G.state().dir == "R" and G.state().st.players[1].want == "R", "an arrow key walks")
+  G.Key("S")
+  check(G.state().dir == "D", "the last key pressed wins")
+  G.KeyUp("S")
+  check(G.state().dir == "R", "back to the key still held")
+  G.KeyUp("RIGHT")
+  check(G.state().dir == "" and G.state().st.players[1].want == "", "nothing held: stand still")
+  G.Key("P")
+  check(G.state().paused, "P pauses")
+  local time = G.state().st.time
+  G.Loop(0.5)
+  check(G.state().st.time == time, "a paused round doesn't run")
+  G.Key("P")
+  G.Loop(0.07)
+  check(G.state().st.time == time + 1, "and goes on")
+  -- Winning counts
+  local wins = G.state().wins
+  for seat = 2, #G.state().st.players do G.state().st.players[seat].alive = false end
+  G.Loop(0.06)
+  check(not G.state().running and G.state().wins == wins + 1, "last one standing: a win is counted")
+  -- The computers play a whole round on their own and it ends
+  local c = BM.New({ seed = 99, seats = 4, cpus = { [1] = true, [2] = true, [3] = true, [4] = true } })
+  local steps = 0
+  while not c.over and steps < BM.LIMIT + 3000 do BM.Step(c) steps = steps + 1 end
+  check(c.over, "a computers-only round ends (" .. steps .. " steps)")
+  -- Leaving the app pauses
+  G.New()
+  PhoneBombermanGame:OnHide()
+  check(G.state().paused, "leaving the app pauses the round")
+`);
+
+section('Loot Ninja: slicing, bombs, lives, combos');
+await A.run(`
+  local G = PhoneLootNinjaGame._test
+  local page = CreateFrame("Frame", nil, UIParent)
+  page:SetSize(189, 273)
+  PhoneLootNinjaGame:Init(page)
+  G.Start()
+  G.clear()
+  -- A piece cut by the blade scores
+  local o = G.Spawn("loot", 90, 0, 0)
+  o.y = 100
+  G.NewSwipe()
+  G.Swipe(60, 100, 120, 100)
+  check(o.cut and G.state().score == 1, "a slice through a piece scores")
+  G.Swipe(60, 100, 120, 100)
+  check(G.state().score == 1, "a piece is cut only once")
+  G.Swipe(60, 140, 120, 140)
+  -- A miss: the blade passes too far away
+  local m = G.Spawn("loot", 90, 0, 0)
+  m.y = 60
+  G.Swipe(60, 100, 120, 100)
+  check(not m.cut, "the blade far away misses")
+  -- Falling back down whole costs a life; cut pieces don't
+  G.Loop(0.1) for i = 1, 30 do G.Loop(0.1) end
+  check(G.state().lives == 2, "whole loot falling down costs a life (lives " .. G.state().lives .. ")")
+  check(#G.state().objs == 0, "fallen pieces are gone")
+  -- A combo: three in one swipe
+  G.clear()
+  local before = G.state().score
+  for i = 1, 3 do local p = G.Spawn("loot", 40 + i * 30, 0, 0) p.y = 120 end
+  G.NewSwipe()
+  G.Swipe(20, 120, 170, 120)
+  check(G.state().score == before + 4, "three in one swipe: the third counts double")
+  -- A bomb ends the round
+  G.clear()
+  local b = G.Spawn("bomb", 90, 0, 0)
+  b.y = 80
+  G.Swipe(60, 80, 120, 80)
+  check(G.state().over and not G.state().running, "slicing a bomb ends the round")
+  check(G.state().best >= G.state().score and G.state().best > 0, "the best score is kept")
+  -- Three lives lost ends it too
+  G.Start()
+  G.clear()
+  for i = 1, 3 do local p = G.Spawn("loot", 30 * i, 0, 0) p.y = -30 p.vy = -10 end
+  G.Loop(0.05)
+  check(G.state().lives == 0 and G.state().over, "three pieces dropped: game over")
+  -- Waves come by themselves
+  G.Start()
+  for i = 1, 40 do G.Loop(0.05) end
+  check(#G.state().objs > 0, "loot is thrown up")
+  PhoneLootNinjaGame:OnHide()
+  check(G.state().paused, "leaving the app pauses the round")
+`);
+
 section('Battleship: checked shots, sealed boards, the computer');
 await A.run(`
   local B = PhoneBattleshipGame._test
@@ -614,7 +798,10 @@ await A.run(`
   B.Data("Bram", "FIRE," .. sr .. "," .. sc)
   check(#sent == 2 and sent[2] == sent[1] and ships[grid[sr][sc]].hits == hitsBefore, "the same shot again gets the same answer, not a second hit")
   B.set({ myTurn = true })
-  B.Data("Bram", "FIRE,1,1")
+  -- A square not shot yet (a repeat of an earlier shot is answered again, on purpose)
+  local fr, fc = 1, 1
+  if fr == sr and fc == sc then fc = 2 end
+  B.Data("Bram", "FIRE," .. fr .. "," .. fc)
   check(#sent == 2, "a shot on my turn is ignored")
   -- Answers only for the shot I fired
   B.set({ pendingShot = { r = 4, c = 4, tries = 1 }, enemyView = B.MkEmpty(), theirAnswers = {} })
@@ -1194,10 +1381,36 @@ await SF.run(`
   check(lines.res2 and not lines.res2.shown, "resistances are there to pick")
 `);
 
+// Per-game test files (dev/tests/<name>.lua), run on Flint like the sections above.
+for (const name of ['bomberman_pvp', 'connectfour', 'trivia', 'worms', 'pinball']) {
+  const p = join(addon, 'dev', 'tests', name + '.lua');
+  let src = null;
+  try { src = readFileSync(p, 'utf8'); } catch { src = null; }
+  if (src) { section('Tests: ' + name); await A.run(src); }
+}
+
 section('No stray globals');
 for (const p of players) {
-  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and k ~= "PhoneQuestLogApp" and k ~= "PhoneStatsApp" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
+  const extra = await p.get(`(function() local t = {} for k, src in pairs(__ADDON_GLOBALS) do if k ~= "PhoneSocialApp" and k ~= "HearthPhoneDB" and k ~= "PhoneWowstagramApp" and k ~= "PhoneFriends" and k ~= "PhonePresence" and k ~= "PhoneTetrisGame" and k ~= "PhoneCandyCrushGame" and k ~= "PhoneMinesweeperGame" and k ~= "PhoneSnakeGame" and k ~= "PhoneGameChallenge" and k ~= "PhoneTicTacToeGame" and k ~= "PhoneBattleshipGame" and k ~= "PhoneChessGame" and k ~= "PhoneBombermanGame" and k ~= "PhoneLootNinjaGame" and k ~= "PhoneConnectFourGame" and k ~= "PhoneTriviaGame" and k ~= "PhoneWormsGame" and k ~= "PhonePinballGame" and k ~= "PhoneWordleGame" and k ~= "PhoneSpaceShooterGame" and k ~= "PhoneAgarioGame" and k ~= "PhoneAngryBirdsGame" and k ~= "PhoneQuestLogApp" and k ~= "PhoneStatsApp" and not tostring(k):match("^SLASH_") then t[#t + 1] = k .. " (" .. src .. ")" end end return table.concat(t, ", ") end)()`);
   if (!extra) passes++; else { failures++; console.log(`  FAIL [${p.name}] new globals: ${extra}`); }
+}
+
+// Files the checks above don't run (HearthPhone.lua and most apps) must at
+// least compile: a file over Lua's 200-local limit fails to load in the game.
+section('Every file in the TOCs compiles');
+{
+  const toc = ['HearthPhone.toc', 'HearthPhone_Forever.toc']
+    .flatMap(t => readFileSync(join(addon, t), 'utf8').split(/\r?\n/))
+    .map(l => l.trim()).filter(l => l.endsWith('.lua'));
+  // (an engine per file: one engine for them all runs out of memory)
+  for (const file of [...new Set(toc)]) {
+    const lua = await factory.createEngine();
+    lua.global.set('__SRC', readFileSync(join(addon, file.replace(/\\/g, '/')), 'utf8'));
+    lua.global.set('__NAME', file);
+    const err = await lua.doString(`local fn, err = load(__SRC, "@" .. __NAME) return err or ""`);
+    lua.global.close();
+    if (!err) passes++; else { failures++; console.log(`  FAIL ${file}: ${err}`); }
+  }
 }
 
 console.log(`\n${passes} passed, ${failures} failed`);

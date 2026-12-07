@@ -199,6 +199,41 @@ local apps = {
         page = "battleship",
     },
     {
+        label = "Chess",
+        texture = ADDON_PATH .. "IconChess",
+        page = "chess",
+    },
+    {
+        label = "Bomberman",
+        texture = ADDON_PATH .. "IconBomberman",
+        page = "bomberman",
+    },
+    {
+        label = "Loot Ninja",
+        texture = "Interface\\Icons\\INV_ThrowingKnife_04",
+        page = "lootninja",
+    },
+    {
+        label = "Connect Four",
+        texture = ADDON_PATH .. "IconConnectFour",
+        page = "connectfour",
+    },
+    {
+        label = "Trivia",
+        texture = ADDON_PATH .. "IconTrivia",
+        page = "trivia",
+    },
+    {
+        label = "Worms",
+        texture = ADDON_PATH .. "IconWorms",
+        page = "worms",
+    },
+    {
+        label = "Pinball",
+        texture = "Interface\\Icons\\INV_Misc_Orb_01",
+        page = "pinball",
+    },
+    {
         label = "Agar.io",
         texture = "Interface\\Icons\\INV_Misc_Slime_01",
         page = "agario",
@@ -448,7 +483,8 @@ MakeAppPage("camera"); MakeAppPage("gallery"); MakeAppPage("battleship")
 MakeAppPage("toys"); MakeAppPage("social"); MakeAppPage("agario")
 MakeAppPage("settings"); MakeAppPage("phone"); MakeAppPage("roguelike")
 MakeAppPage("towerdefense"); MakeAppPage("wowstagram")
-MakeAppPage("quests"); MakeAppPage("stats")
+MakeAppPage("quests"); MakeAppPage("stats"); MakeAppPage("chess"); MakeAppPage("bomberman"); MakeAppPage("lootninja")
+MakeAppPage("connectfour"); MakeAppPage("trivia"); MakeAppPage("worms"); MakeAppPage("pinball")
 
 -- Map page names to app objects for OnShow/OnHide
 pg.appMap = {
@@ -465,7 +501,8 @@ pg.appMap = {
     roguelike = PhoneRoguelikeGame,
     towerdefense = PhoneTowerDefenseGame,
     wowstagram = PhoneWowstagramApp,
-    quests = PhoneQuestLogApp, stats = PhoneStatsApp,
+    quests = PhoneQuestLogApp, stats = PhoneStatsApp, chess = PhoneChessGame, bomberman = PhoneBombermanGame, lootninja = PhoneLootNinjaGame,
+    connectfour = PhoneConnectFourGame, trivia = PhoneTriviaGame, worms = PhoneWormsGame, pinball = PhonePinballGame,
 }
 
 -- Multi-page home screen state
@@ -784,6 +821,183 @@ lockScreen:SetScript("OnMouseDown", function()
     end
 end)
 
+---------------------------------------------------------------------------
+-- Turned off (the power button): the phone slides off to the right until only
+-- its edge peeks out of the screen, bezel-coloured with the phone icon. Click
+-- the edge: the phone slides back, locked. Drag it: up and down the screen.
+-- (Inside a do block: the main chunk is at Lua's 200-local limit.)
+---------------------------------------------------------------------------
+local Tuck = {}
+do
+    local PEEK = 26 -- how much of the phone stays on screen, in phone units
+    local tucked = false
+
+    -- Over the whole phone while tucked: the lock screen must not take the click.
+    local cover = CreateFrame("Button", nil, phone)
+    cover:SetAllPoints()
+    cover:SetFrameLevel(phone:GetFrameLevel() + 200)
+    cover:RegisterForDrag("LeftButton")
+    cover:Hide()
+    -- The screen turns the bezel's colour, with the phone icon on the strip
+    -- that stays in view.
+    local fill = cover:CreateTexture(nil, "BACKGROUND")
+    fill:SetPoint("TOPLEFT", screen, "TOPLEFT", -3, 3)
+    fill:SetPoint("BOTTOMRIGHT", screen, "BOTTOMRIGHT", 3, -3)
+    fill:SetTexture(ADDON_PATH .. "PhoneBezel") -- a solid bit of the bezel: the exact colour
+    fill:SetTexCoord(4 / 256, 7 / 256, 0.5, 0.505)
+    local icon = cover:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(18, 18)
+    icon:SetPoint("CENTER", cover, "LEFT", PEEK / 2 + 3, 0)
+    icon:SetTexture(ADDON_PATH .. "IconPhone")
+    local hl = cover:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.06)
+
+    local function Anchor(atEdge)
+        local db = HearthPhoneDB or {}
+        phone:SetClampedToScreen(not atEdge)
+        phone:ClearAllPoints()
+        if atEdge then
+            phone:SetPoint("LEFT", UIParent, "RIGHT", -PEEK, (db.tuckY or 0) / phone:GetScale())
+        elseif db.point then
+            phone:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
+        else
+            phone:SetPoint("CENTER")
+        end
+    end
+
+    local slide = phone:CreateAnimationGroup()
+    local move = slide:CreateAnimation("Translation")
+    move:SetDuration(0.3)
+    move:SetSmoothing("IN_OUT")
+    local goal = false
+    slide:SetScript("OnFinished", function() Anchor(goal) end)
+    phone:HookScript("OnHide", function()
+        if slide:IsPlaying() then slide:Stop() Anchor(goal) end
+    end)
+
+    local function SlideTo(atEdge)
+        tucked = atEdge
+        goal = atEdge
+        cover:SetShown(atEdge)
+        slide:Stop()
+        local point, rel, relPoint, x, y = phone:GetPoint()
+        local l0, b0 = phone:GetLeft(), phone:GetBottom()
+        Anchor(atEdge)
+        local l1, b1 = phone:GetLeft(), phone:GetBottom()
+        if not (point and l0 and l1 and phone:IsVisible()) then return end
+        -- Back where it was, then glide to the new spot and anchor there.
+        phone:ClearAllPoints()
+        phone:SetPoint(point, rel, relPoint, x, y)
+        phone:SetClampedToScreen(false)
+        move:SetOffset(l1 - l0, b1 - b0)
+        slide:Play()
+    end
+
+    local dragged = false
+    cover:SetScript("OnDragStart", function(self)
+        dragged = true
+        self:SetScript("OnUpdate", function()
+            local _, cy = GetCursorPosition()
+            local _, mid = UIParent:GetCenter()
+            HearthPhoneDB.tuckY = math.floor(cy / UIParent:GetEffectiveScale() - mid + 0.5)
+            Anchor(true)
+        end)
+    end)
+    cover:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    cover:SetScript("OnClick", function()
+        if dragged then dragged = false return end
+        Tuck.Back()
+    end)
+    cover:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("HearthPhone: click to bring it back")
+        GameTooltip:Show()
+    end)
+    cover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    function Tuck.Off()
+        if not tucked and phone:IsShown() then SlideTo(true) end
+    end
+
+    function Tuck.Back()
+        if tucked then SlideTo(false) end
+    end
+
+    function Tuck.IsTucked() return tucked end
+
+    -- /phone and the minimap button: a tucked phone comes back instead of closing,
+    -- and a closed one opens in its normal place.
+    function Tuck.Toggle()
+        if phone:IsShown() then
+            if tucked then Tuck.Back() else phone:Hide() end
+        else
+            if tucked then
+                tucked = false
+                cover:Hide()
+                Anchor(false)
+            end
+            phone:Show()
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Minimap button: click opens or closes the phone, drag moves it around the
+-- minimap. Settings > Display can hide it.
+---------------------------------------------------------------------------
+do
+    local btn = CreateFrame("Button", "HearthPhoneMinimapButton", Minimap)
+    btn:SetSize(31, 31)
+    btn:SetFrameStrata("MEDIUM")
+    btn:SetFrameLevel(8)
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:RegisterForDrag("LeftButton")
+    btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    local back = btn:CreateTexture(nil, "BACKGROUND")
+    back:SetSize(20, 20)
+    back:SetPoint("CENTER")
+    back:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    local icon = btn:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(18, 18)
+    icon:SetPoint("CENTER")
+    icon:SetTexture(ADDON_PATH .. "IconPhone")
+    local ring = btn:CreateTexture(nil, "OVERLAY")
+    ring:SetSize(53, 53)
+    ring:SetPoint("TOPLEFT")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+    local function Place()
+        local a = math.rad(HearthPhoneDB and HearthPhoneDB.minimapAngle or 200)
+        local r = Minimap:GetWidth() / 2 + 6
+        btn:ClearAllPoints()
+        btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+    end
+
+    btn:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local cx, cy = GetCursorPosition()
+            local s = Minimap:GetEffectiveScale()
+            HearthPhoneDB.minimapAngle = math.deg(math.atan2(cy / s - my, cx / s - mx))
+            Place()
+        end)
+    end)
+    btn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    btn:SetScript("OnClick", function() Tuck.Toggle() end)
+    btn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("HearthPhone: click to open or close")
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    function HearthPhone_UpdateMinimapButton()
+        Place()
+        btn:SetShown(not (HearthPhoneDB and HearthPhoneDB.hideMinimapButton))
+    end
+end
+
 -- ToggleLock: called by home button and PIN success
 ToggleLock = function()
     if phoneState == "unlocked" then
@@ -793,6 +1007,37 @@ ToggleLock = function()
     else
         SetPhoneState("unlocked")
     end
+end
+
+-- Power button: a nub on the phone's right side. It locks the phone and turns
+-- it off (slides it to the screen edge, see Tuck).
+do
+    local power = CreateFrame("Button", nil, phone)
+    power:SetSize(5, 34)
+    power:SetPoint("TOPLEFT", phone, "TOPRIGHT", -1, -78)
+    -- Easier to hit than it looks: the click area reaches past the nub.
+    power:SetHitRectInsets(-5, -10, -6, -6)
+    local tex = power:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints()
+    tex:SetTexture(ADDON_PATH .. "PhoneBezel") -- the bezel's light outer edge
+    tex:SetTexCoord(0, 1 / 256, 0.5, 0.505)
+    local hl = power:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.25)
+    power:SetScript("OnClick", function()
+        if phoneState == "unlocked" then
+            SetPhoneState("lock")
+            UpdateLockScreen()
+            ShowPage("home")
+        end
+        Tuck.Off()
+    end)
+    power:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Turn off")
+        GameTooltip:Show()
+    end)
+    power:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- Home button bar background (above screen content so it doesn't blend with gallery image)
@@ -1685,12 +1930,14 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Give PhoneCallApp a way to force-show the phone on the call page
     PhoneCallApp.ForceShowCall = function()
+        Tuck.Back()
         phone:Show()
         ShowPage("phone")
     end
 
     -- Give games a way to force-show their page (for incoming challenges)
     local function GameForceShow(gamePage, from, gameName)
+        Tuck.Back()
         phone:Show()
         if not phoneLocked then
             ShowPage(gamePage)
@@ -1705,6 +1952,21 @@ initFrame:SetScript("OnEvent", function(self)
     end
     PhoneBattleshipGame.ForceShow = function(from, gameName)
         GameForceShow("battleship", from, gameName)
+    end
+    PhoneBombermanGame.ForceShow = function(from, gameName)
+        GameForceShow("bomberman", from, gameName)
+    end
+    PhoneConnectFourGame.ForceShow = function(from, gameName)
+        GameForceShow("connectfour", from, gameName)
+    end
+    PhoneTriviaGame.ForceShow = function(from, gameName)
+        GameForceShow("trivia", from, gameName)
+    end
+    PhoneWormsGame.ForceShow = function(from, gameName)
+        GameForceShow("worms", from, gameName)
+    end
+    PhoneChessGame.ForceShow = function(from, gameName)
+        GameForceShow("chess", from, gameName)
     end
 end)
 
@@ -2786,7 +3048,7 @@ RefreshConvoList()
 ---------------------------------------------------------------------------
 SLASH_PHONE1 = "/phone"
 SlashCmdList["PHONE"] = function()
-    phone:SetShown(not phone:IsShown())
+    Tuck.Toggle()
 end
 
 -- (phone closes via /phone only)
@@ -2803,7 +3065,8 @@ phone:RegisterEvent("PLAYER_MONEY")
 phone:SetScript("OnEvent", function(self, event)
     if event == "PLAYER_ENTERING_WORLD" then
         HearthPhone_ApplyFrameStyle()
-        if HearthPhoneDB.point then
+        HearthPhone_UpdateMinimapButton()
+        if HearthPhoneDB.point and not Tuck.IsTucked() then
             self:ClearAllPoints()
             self:SetPoint(HearthPhoneDB.point, UIParent, HearthPhoneDB.relPoint, HearthPhoneDB.x, HearthPhoneDB.y)
         end

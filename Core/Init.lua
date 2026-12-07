@@ -199,6 +199,66 @@ function ns.KeyEnable(frame, on)
     if not InCombat() and frame.EnableKeyboard then frame:EnableKeyboard(on) end
 end
 
+-- A "?" button that opens a how-to-play card over `host` (the game's view).
+-- rows: { { "Walk", "Arrows / WASD" }, ... }; note: a line or two of rules.
+-- The caller places the returned button. A click anywhere closes the card.
+function ns.HelpButton(host, title, rows, note)
+    local btn = CreateFrame("Button", nil, host)
+    btn:SetSize(16, 14)
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.25, 0.27, 0.33, 1)
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.15)
+    local q = btn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    q:SetPoint("CENTER", 0, 0)
+    q:SetText("?")
+
+    local card = CreateFrame("Button", nil, host)
+    card:SetAllPoints(host)
+    card:SetFrameStrata("DIALOG") -- (above every part of the game)
+    card:Hide()
+    local cbg = card:CreateTexture(nil, "BACKGROUND")
+    cbg:SetAllPoints()
+    cbg:SetColorTexture(0.05, 0.05, 0.07, 1)
+    local width = (host:GetWidth() > 0 and host:GetWidth() or 189) - 16
+    local head = card:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    head:SetPoint("TOP", 0, -12)
+    head:SetText(title)
+    head:SetTextColor(1, 0.82, 0.3)
+    -- Each row one line ("Aim  Mouse over the island"), stacked under the last.
+    local prev = head
+    for i, r in ipairs(rows or {}) do
+        local l = card:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        if i == 1 then l:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -34)
+        else l:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -5) end
+        l:SetWidth(width)
+        l:SetJustifyH("LEFT")
+        l:SetText("|cffffd04d" .. r[1] .. "|r   " .. r[2])
+        l:SetTextColor(0.92, 0.92, 0.95)
+        prev = l
+    end
+    if note then
+        local n = card:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        if prev == head then n:SetPoint("TOPLEFT", card, "TOPLEFT", 8, -34)
+        else n:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -10) end
+        n:SetWidth(width)
+        n:SetJustifyH("LEFT")
+        n:SetText(note)
+        n:SetTextColor(0.7, 0.72, 0.8)
+    end
+    local close = card:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    close:SetPoint("BOTTOM", 0, 6)
+    close:SetText("Click to close")
+    close:SetTextColor(0.5, 0.9, 0.5)
+    card:SetScript("OnClick", function() card:Hide() end)
+    btn:SetScript("OnClick", function() card:SetShown(not card:IsShown()) end)
+    host:HookScript("OnHide", function() card:Hide() end)
+    btn.card = card
+    return btn
+end
+
 -- { "A", "B" } -> { A = true, B = true }
 function ns.Set(list)
     local out = {}

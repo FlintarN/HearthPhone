@@ -37,7 +37,7 @@ Whisper and SendAddonMessage targets are ids. Messages conversations are keyed `
 ## Retail and WoW Forever
 
 - `HearthPhone.toc` has `## Interface: 16001, 120100`, plus `HearthPhone_Forever.toc` with `16001` (Forever picks it). Never a `_Mainline.toc`: Forever runs on the Retail engine, picks `_Mainline` and calls the addon incompatible.
-- On this machine `_classic_beta_\Interface\AddOns\HearthPhone` is a junction to the Retail folder (one source).
+- On this machine `_forever_\Interface\AddOns\HearthPhone` (and the private client's) is a junction to the Retail folder (one source).
 - Apps that need a system one game lacks have `requires` in `apps` (HearthPhone.lua): Toys (toy box), Camera (S.E.L.F.I.E. toy, Retail only), DPS Meter (`C_DamageMeter`), Wowstagram (the addon).
 - The combat log (`COMBAT_LOG_EVENT_UNFILTERED`) is Blizzard-only on Midnight and Forever: registering it gives the "blocked from an action" popup. The DPS Meter reads `C_DamageMeter` only.
 - Load-time calls a client might lack are guarded: chat events (`ns.TryRegister`), chat filters (`ns.AddChatFilter`), `SendChatMessage` (`ns.SendChat`), the jump hook, atlas icons (texture fallbacks), toy box / mount journal / flyouts in Uber.
@@ -88,3 +88,9 @@ An entry in `apps` (HearthPhone.lua) can have `requires = function() ... end`. A
 - Show raw text in an edit box (emoji shortcodes), never the drawn text with `|T` codes: saving would strip the `|` and store junk.
 - New data redraws the open page, except while you're editing a comment in place (`PhoneSocialApp:PostDetailBusy`).
 - Join a hidden chat channel only after the game's own (`ns.Net.GameChannelsIn()`: channel 1 exists), or after 30 s. A new channel takes the lowest free number, so joining first steals 1 from General. Every channel join (Social, Agar.io, anything new) follows this; tests in "Chat channel numbers" (the mock numbers channels like WoW).
+
+## HearthPhone.lua is at Lua's 200-local limit
+The main chunk has ~200 file-scope locals. One more and the whole file fails to compile in the game (no phone, no /phone). Put new code in a `do ... end` block with at most one outer local. dev/run.mjs compiles every TOC file to catch this.
+
+## WoW's Lua is 5.1: 60 upvalues per function
+A function may use at most 60 outside locals (upvalues) in the game; dev/run.mjs runs Lua 5.4 (255), so it can't catch this. Split long Init functions into builders. Before a release, load the whole add-on in the emulator (X:\Dev\WoW\wow-ui-sim, scene `hp\loadall.lua`: opens every game page) and check the log for Lua errors.

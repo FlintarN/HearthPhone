@@ -863,6 +863,15 @@ function PhoneSettingsApp:Init(parentFrame)
     )
     table.insert(controls, hideFrameToggle)
 
+    local minimapToggle = CreateToggleRow(displayFrame, "Minimap Button", -172,
+        function() return not (HearthPhoneDB and HearthPhoneDB.hideMinimapButton) end,
+        function(val)
+            HearthPhoneDB.hideMinimapButton = not val
+            if HearthPhone_UpdateMinimapButton then HearthPhone_UpdateMinimapButton() end
+        end
+    )
+    table.insert(controls, minimapToggle)
+
     -----------------------------------------------------------------------
     -- About subpage
     -----------------------------------------------------------------------

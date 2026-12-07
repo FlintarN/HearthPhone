@@ -60,3 +60,9 @@ A live stat sheet like SinStats: rating and % side by side, grouped, updated as 
 ## Multiplayer
 - Heartbeat: periodic guild ping so contacts show who has HearthPhone installed (online indicator, smarter game invites, call reachability)
 - Phone call: "Invite to group" button on an active call, so friends can jump into party voice chat
+
+## Game ideas (2026-12-07, one at a time)
+- ~~**Connect Four** and **Trivia**~~: done (2026-12-07).
+- ~~**Worms**~~: done (2026-12-07).
+- ~~**Slice game**~~: done as Loot Ninja (2026-12-07).
+- ~~**Pinball**~~: done as Lok'tar Pinball (2026-12-07).

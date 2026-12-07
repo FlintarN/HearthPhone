@@ -15,6 +15,13 @@ Apps\PhoneSnake.lua
 Apps\PhoneTetris.lua
 Apps\PhoneTicTacToe.lua
 Apps\PhoneBattleship.lua
+Apps\PhoneChess.lua
+Apps\PhoneBomberman.lua
+Apps\PhoneLootNinja.lua
+Apps\PhoneConnectFour.lua
+Apps\PhoneTrivia.lua
+Apps\PhoneWorms.lua
+Apps\PhonePinball.lua
 Apps\PhoneToys.lua
 Apps\PhoneSocial.lua
 Apps\PhoneAgario.lua

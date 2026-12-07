@@ -37,6 +37,13 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 - **Tetris** — By the official rules: 7-bag, SRS rotation both ways (Up/X, Z), hold (C), lock delay, ghost piece, T-spins, back-to-backs, combos, levels, pause (P), best score
 - **Tic-Tac-Toe** — Challenge friends, or the computer (Easy or Hard); score line per opponent
 - **Battleship** — Challenge friends or the computer; boards are sealed at Ready and checked at the end, so nobody can lie about hits
+- **Chess** — Challenge a friend or the computer (Easy or Hard); every rule (castling, en passant, promotion, stalemate and the draw rules), colours swap each game, score line per opponent
+- **Bomberman** — You against 1–3 computer bombers, or challenge a friend (plus up to two computers): blow up bricks, grab power-ups (more bombs, bigger blasts, faster feet), last one standing wins; wins counted
+- **Loot Ninja** — Fish, herbs and gems fly up; drag the mouse to slice them. Don't touch the bombs, don't let loot fall (three lives), three in one swipe is a combo; best score kept
+- **Connect Four** — Challenge a friend or the computer (Easy or Hard); drop discs, four in a row wins, who starts swaps each game, score line per opponent
+- **Trivia** — A Warcraft quiz: ten questions, fifteen seconds each, 500–1000 points for a right answer (quicker is more); solo for a best score, or head to head with a friend on the same questions
+- **Worms** — Two worms a side on a hilly island: Bazooka (mind the wind) or Grenade, blasts dig craters, the sea drowns; against the computer (Easy/Hard) or challenge a friend, score line per opponent
+- **Pinball** — Lok'tar Pinball, a WoW-themed table: gold-coin bumpers, slingshots, L-O-K lanes raise the multiplier, knock down the three dragon eggs for a bonus; 3 balls, best score kept
 - **Candy Crush** — Match-3 with levels, blockers and bombs (swap a bomb to set it off; bombs chain)
 - **2048** — Sliding number tiles
 - **Minesweeper** — Safe first click, chording (click a number with its flags placed), best time
@@ -69,6 +76,8 @@ Works on **Retail** and **WoW Forever**. Apps that need something one game doesn
 
 - Draggable phone frame with realistic bezel
 - Hide Frame option (Settings > Display) — no phone bezel at all, just the screen with a thin rim
+- Minimap button — click to open or close the phone, drag it around the minimap; hide it in Settings > Display
+- Power button on the phone's right side — turns the phone off: it slides to the screen edge until only its edge peeks out, with a phone icon; click the edge to turn it back on (locked), drag it up or down
 - Lock screen with PIN code and swipe to unlock
 - Multi-page home screen with swipe/scroll navigation and page indicator dots
 - App reordering — enter edit mode to rearrange apps with iOS-style wiggle animation
